@@ -1,0 +1,672 @@
+<!doctype html>
+<html>
+ <head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <script src="../src/js/content.js"></script>
+  <title>操作系统</title>
+ </head>
+ <body>
+  <span id="anchor">20261201211827-21.技巧</span>
+  <pre>
+# pixel在中国地区的IMS注册
+2G,3G时代,手机里有两套网络
+    打电话,电路交换（CS）
+    上网,数据网络
+4G LTE 被设计成纯数据网络（All-IP Network）,LTE 没有语音通道
+    刚进入 4G 时，运营商用了一个临时办法, 打电话时信号从 4G 切回 3G
+VoLTE
+    Voice over LTE
+    本质是把电话变成一种“特殊的数据业务”, 即实时数据通信
+    VoLTE 依赖 IMS（IP Multimedia Subsystem）,它相当于移动网络里的 SIP 云平台
+        IMS 决定的不是“能不能打电话”，而是“是否允许成为电话终端”
+    机型只有在IMS上注册后运营商才允许呼叫建立,来电寻址,号码定位,否则只能上网(大多地区的2G / 3G 正在被关闭, 没有旧语音网络,无法建立电话), 也就是说现在的4g环境不开VoLTE基本等于没电话功能
+        注册要求
+            通过 VoLTE 实验室认证
+            已加入设备白名单
+            提供 carrier profile
+        Pixel没有中国本地的carrier config,发起的REGISTER被运营商策略系统拒绝,因而VoLTE不可用
+            运营商
+                在中国没有正式销售, 没入网许可体系参与, 没运营商联合测试
+                未知设备等于不可控风险,不允许IMS
+                如果未经认证设备出现问题, 用户不会怪手机厂商，而会怪信号不行
+            设备商
+                Pixel在中国 ≈ 非正式销售
+                不会为一个未正式销售市场, 投入运营商认证成本
+        为什么iPhone几乎免检
+            iPhone 不是“申请认证”，而是“制定规则”
+                普通流程: 手机厂商求运营商认证
+                苹果流程: 运营商必须适配 iPhone
+            iPhone用户ARPU（平均消费）最高, 高端用户集中, 用户投诉影响巨大
+                如果某运营商 iPhone 打不了电话, 用户怪运营商不怪苹果, 所以运营商必须放行
+
+权限桥与开关工具
+    权限桥通过ADB shell将权限安全转交给App, 只是“授权通道”
+        Android 限制普通 App 修改以下
+            Global settings
+            CarrierConfig
+            Telephony flags
+    开关工具执行策略修改的控制面板
+        打开隐藏 IMS 开关
+        覆盖 carrier 检查
+        强制允许 VoLTE capability
+    这种修改方案属于运行时覆盖（Runtime Override）
+        需要重新操作的场景
+            普通重启
+            系统 OTA 更新
+            Android 大版本升级
+            重置网络设置
+            更换 SIM
+
+https://cnzhx.net/blog/enable-volte-for-pixel-6-7-without-root/#i-1
+
+国行安卓的云控制
+https://www.youtube.com/watch?v=rg5Y0os_IbE 
+
+# TPM+PIN
+启用BitLocker，打印，从pdf上复制密钥文本
+组策略编辑器中打开“计算机配置”>“管理模板”>“Windows组件”>“BitLocker驱动器加密”>“操作系统驱动器”>“启动时需要附加身份验证”>切换为“已启用”
+取消“没有兼容的TPM时允许Bitlocker”功能
+允许TPM
+有TPM时需要启动PIN
+管理员运行
+<code batch>
+manage-bde -protectors -add c: -TPMAndPIN
+</code>
+
+# 代理方案
+## 情报
+https://gfw.report/zh/
+https://www.nodeseek.com/categories/info
+
+## 测试
+https://ipleak.net/
+https://ping.pe/
+https://www.speedtest.net/
+
+## 现成商业代理
+多用户共享出口ip, 具备群体匿名性
+
+## 自建代理 
+### Xray + REALITY
+单节点自控, 侧重伪装而非匿名
+客户端先通过 REALITY 建立一个伪装成 HTTPS 的加密通道连接到 Xray，然后在这个通道里使用 VLESS 协议告诉服务器要访问的目标，由 Xray 代为连接目标网站并转发数据。
+    Xray负责协议解析和路由
+    REALITY模拟TLS行为让代理流量看起来像普通HTTPS
+    客户端作为流量入口(代理网关)解析VLESS/REALITY配置、建立连接、提供本地代理端口，把应用流量送入正确的隧道
+浏览器请求 → VLESS封装 → REALITY加密并伪装成TLS → TCP发送到VPS → VPS解密REALITY → Xray解VLESS → 重新发起到目标网站 → 目标网站返回内容 → VPS（Xray）→ REALITY加密 → 客户端 → 解密 → 浏览器
+SNI选择一个真实存在、TLS 行为正常、与 target 匹配、能够稳定提供 TLS 1.3 的目标站
+Xray 晚高峰期间出现的延迟剧增、甚至断流, 不一定是 IP 被墙, 可能与国际链路拥堵和运营商 QoS（服务质量限制）有关，因为 VLESS-Reality 使用的是 TCP 协议。在网络拥堵、丢包率上升时，TCP 原生的拥塞控制算法（如 BBR 或 CUBIC）会主动降速导致体验恶化
+### Hysteria 2
+基于 QUIC (UDP) 协议，并且使用了非常暴力的 Brutal 拥塞控制算法(用带宽目标换取在拥塞网络中更激进地争夺吞吐), 它不会像传统拥塞控制那样因为丢包/RTT变化主动降低目标发送速率，而是尝试维持设定速率，并根据丢包进行补偿, 因此能极大改善晚高峰的体验
+客户端设置
+    Speedtest 测出当前实际物理速度, 带宽设置为测得值的 70% ~ 80%。带宽设置过高反而会导致连接不稳定、拥塞和浪费流量
+    Core 类型设为 sing_box
+风险
+    虽然使用了 QUIC/TLS 掩盖，但其 Brutal 算法“强行密集发包”的传输行为模式可能被统计分析识别
+    使用自签名证书时，GFW 的探针对你的 UDP 端口发送 QUIC 探测包时，虽然 Hysteria 2 会因密码不匹配而拒绝响应，但这种“特定 UDP 端口只对特定包响应/不响应”的静默行为本身也是一种暴露特征
+    UDP 频繁的高速率发包无法利用手机 SoC 的 TCP 硬件加速模块，这会导致作为热点的手机 CPU 长期高负荷运行，引发严重发热、降频以及电池电量极速消耗
+同一台机器 TCP 和 UDP 端口是相互独立的, 可以同时运行 Xray 和 Hysteria 2
+    普通情况: VLESS + REALITY
+    晚高峰/丢包严重: Hysteria 2
+
+### GCP
+https://console.cloud.google.com/compute/instances
+e2-micro
+    vCPU: 2
+    RAM: 1 GB
+    Disk: Standard persistent disk 10 GB
+Debian 13, 日本东京, 延迟约100ms, 费用约$8.36/月, 出站流量另计, $0.12/GiB
+改为标准永久磁盘
+取消计划快照
+云端防火墙端口放行, 服务器内部也要放行
+    vpc network - firewall
+        allow-xray-443
+            应用到所有实例
+            来源 IPv4 范围  0.0.0.0/0
+            指定的协议和端口勾选 TCP 端口443
+        allow-udp-443
+            应用到所有实例
+            来源 IPv4 范围  0.0.0.0/0
+            指定的协议和端口勾选 UDP 端口443
+其中 Create similar 以相同配置开启新空白机器, 取消计划快照
+
+### DO
+https://cloud.digitalocean.com/droplets
+基础常规版
+    vCPU: 1
+    RAM: 512 MB
+    Disk: SSD 10 GB
+Debian 13, 美国旧金山, 延迟约300ms, 费用约$4/月, 包含500G出站流量
+没有关联云端防火墙时不需要配置端口放行, 服务器内部放行即可
+
+### install.sh
+<code sh>
+#!/bin/bash
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "请使用 root 运行"; exit 1; }
+
+FORM_URL="https://docs.google.com/forms/d/e/1FAIpQLScR2uk18TnJyaKM05n9Y1CJooXqxRHniHB5qsIS3tQ0lFNBew/formResponse"
+ENTRY_NAME="entry.1488315690"
+ENTRY_LINK="entry.383274740"
+SNI="itunes.apple.com"
+
+SAFE_NAME=$(hostname -s 2>/dev/null | tr -d '\r\n' | tr -c 'a-zA-Z0-9' '-' || echo "node")
+echo "[*] 开始部署节点: $SAFE_NAME"
+
+# 1. Swap & Journald & 防火墙依赖
+[ -f /swapfile ] || { fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
+
+mkdir -p /etc/systemd/journald.conf.d
+echo -e "[Journal]\nSystemMaxUse=50M" > /etc/systemd/journald.conf.d/limit.conf
+systemctl restart systemd-journald && systemctl disable --now rsyslog 2>/dev/null || true
+
+apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl ufw ca-certificates psmisc
+ufw default deny incoming && ufw default allow outgoing
+ufw allow 22/tcp && ufw allow 443/tcp && ufw allow 443/udp
+ufw --force enable
+
+# 2. Xray (VLESS Reality - TCP 443)
+bash &lt;(curl -4 -Ls https://github.com/XTLS/Xray-install/raw/main/install-release.sh)
+UUID=$(cat /proc/sys/kernel/random/uuid)
+KEY_OUTPUT=$(xray x25519)
+PRIVATE_KEY=$(echo "$KEY_OUTPUT" | awk -F': ' '/Private/ {print $2}' | tr -d '\r\n ')
+PUBLIC_KEY=$(echo "$KEY_OUTPUT" | awk -F': ' '/Public/ {print $2}' | tr -d '\r\n ')
+SHORT_ID=$(openssl rand -hex 4)
+
+cat > /usr/local/etc/xray/config.json &lt;&lt;EOF
+{
+  "log": {"loglevel": "none"},
+  "inbounds": [{
+    "listen": "0.0.0.0", "port": 443, "protocol": "vless",
+    "settings": {"clients": [{"id": "$UUID", "flow": "xtls-rprx-vision"}], "decryption": "none"},
+    "streamSettings": {
+      "network": "tcp", "security": "reality",
+      "realitySettings": {
+        "show": false, "dest": "$SNI:443", "xver": 0, "serverNames": ["$SNI"],
+        "privateKey": "$PRIVATE_KEY", "shortIds": ["$SHORT_ID"]
+      }
+    }
+  }],
+  "outbounds": [{"protocol": "freedom"}]
+}
+EOF
+systemctl restart xray
+systemctl enable xray
+sleep 2
+
+# 3. Hysteria 2 (UDP 443)
+curl -4 -fsSL https://get.hy2.sh/ | bash
+HY2_PASSWORD=$(openssl rand -hex 16)
+
+mkdir -p /etc/hysteria
+openssl req -x509 -nodes -newkey ec:&lt;(openssl ecparam -name prime256v1) \
+    -keyout /etc/hysteria/server.key -out /etc/hysteria/server.crt \
+    -days 3650 -subj "/CN=$SNI" -addext "subjectAltName=DNS:$SNI" 2>/dev/null
+
+CERT_SHA256=$(openssl x509 -in /etc/hysteria/server.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)
+
+cat > /etc/hysteria/config.yaml &lt;&lt;EOF
+listen: :443
+tls:
+  cert: /etc/hysteria/server.crt
+  key: /etc/hysteria/server.key
+auth:
+  type: password
+  password: "$HY2_PASSWORD"
+masquerade:
+  type: proxy
+  proxy:
+    url: https://$SNI
+    rewriteHost: true
+EOF
+
+chown -R hysteria:hysteria /etc/hysteria
+chmod 600 /etc/hysteria/server.key
+chmod 644 /etc/hysteria/server.crt /etc/hysteria/config.yaml
+systemctl enable --now hysteria-server
+sleep 2
+
+# 4. 生成链接与提交
+SERVER_IP=$(curl -4 -fsS --max-time 5 https://api.ipify.org || echo "unknown")
+VLESS_LINK="vless://${UUID}@${SERVER_IP}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni=${SNI}&fp=chrome&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}#${SAFE_NAME}"
+HY2_LINK="hy2://${HY2_PASSWORD}@${SERVER_IP}:443/?insecure=1&sni=${SNI}&pinSHA256=${CERT_SHA256}#${SAFE_NAME}-HY2"
+COMBINED_LINKS=$(printf '%s\n\n%s' "$VLESS_LINK" "$HY2_LINK")
+
+curl -4 -fsS --connect-timeout 5 --max-time 15 -X POST "$FORM_URL" \
+    --data-urlencode "$ENTRY_NAME=$SAFE_NAME" \
+    --data-urlencode "$ENTRY_LINK=$COMBINED_LINKS" >/dev/null 2>&1 && echo "[√] 表单提交成功" || echo "[!] 表单提交失败"
+
+# 5. 状态检测与输出结果
+echo -e "\n==================== DEPLOY COMPLETE ===================="
+echo -e "Node: $SAFE_NAME | IP: $SERVER_IP\n"
+
+echo "--- 运行状态检测 ---"
+echo "Xray (TCP) : $(systemctl is-active xray)"
+echo "Hy2  (UDP) : $(systemctl is-active hysteria-server)"
+echo "TCP 443 端口 : $(ss -lntp | grep -q ':443' && echo "Listening [OK]" || echo "Not Listening [FAILED]")"
+echo "UDP 443 端口 : $(ss -lunp | grep -q ':443' && echo "Listening [OK]" || echo "Not Listening [FAILED]")"
+echo "--------------------"
+
+echo -e "\nVLESS Reality:\n$VLESS_LINK\n"
+echo -e "Hysteria 2:\n$HY2_LINK\n"
+echo "=========================================================="
+</code>
+
+<code sh>
+sudo bash install.sh
+</code>
+
+### 客户端
+https://github.com/2dust/v2rayNG/releases
+https://github.com/2dust/v2rayN/releases
+
+
+## 掌机Private DNS
+它要求填写的是一个域名(DNS over TLS（DoT）)而不是直接的IP
+<p>
+1dot1dot1dot1.cloudflare-dns.com | 1.1.1.1 / 1.0.0.1
+dns.google | 8.8.8.8 / 8.8.4.4
+dns.quad9.net | 9.9.9.9 / 149.112.112.112
+dns.adguard.com | 94.140.14.14 / 94.140.15.15
+</p>
+
+
+# 远程收发短信
+Macrodroid
+宏
+    local variables
+        number, content
+
+    triggers
+        webhook
+
+    actions
+        if(number !=0 && content !=""){
+            send sms
+            send email 内容回执
+        } else {
+            send email 错误回执
+        }
+        clear variables
+短信定义
+    remote_sms.html, 编后再点
+<code html>
+&lt;!DOCTYPE html>&lt;html lang="zh-CN">&lt;head>&lt;meta charset="UTF-8">&lt;/head>&lt;body>&lt;pre>
+&lt;!------------------------------------------&gt;
+ 
+ 
+  a
+10010
+ 
+  你好
+这是多行 content
+  可以包含任意文本
+ 
+ 
+ 
+&lt;!------------------------------------------&gt;
+&lt;/pre>&lt;/body>&lt;script>
+window.onload=()=>{const t={a:"/2c****c1/h****a",b:"/a3****84/h****b"},n=document.querySelector("pre").innerText.split(`
+`).map(o=>o.trim()).filter(o=>o),e=n[0],c=n[1]||"0",i=n.slice(2).join(`
+`);t[e]?window.location.href=`https://trigger.macrodroid.com${t[e]}?number=${encodeURIComponent(c)}&content=${encodeURIComponent(i)}`:alert("\u672A\u8BC6\u522B\u7684 client: "+e)};
+&lt;/script>&lt;/html>
+</code>
+
+# 远程桌面
+## Chrome Remote Desktop
+    偏重兼容性
+    安装简单
+    Google 中继服务器
+## RustDesk
+    可以不用官方服务器, 不需要完全信任一家公司的黑盒实现
+        自建服务器(例如GCP)可以控制哪些设备可以注册
+    RustDesk ID + 无人值守密码(20~30位)
+        RustDesk ID 不是固定绑定硬件的序列号, 而是根据首次运行时创建的密钥所生成的一个设备 ID
+    两种连接方式
+        P2P
+            服务器只负责"介绍双方认识"。连接建立后数据直接传输。 
+            这种情况下官方服务器和自建服务器几乎没有性能区别   
+        Relay
+            如果官方 Relay 离你很远：日本 → 美国 → 日本, 延迟可能增加不少
+            如果你自己在东京、新加坡、香港部署 Relay, 延迟就会明显降低
+https://github.com/rustdesk/rustdesk/releases/tag/1.4.9
+
+
+# 鼠标键
+20260425184741.webp
+
+<p>
+alt+shift+numlock|启停鼠标键
+/|切为左键
+-|切为右键
+*|切为中键
+5|单击
++|双击
+0|保持按下状态(点按一次,不必长按)
+.|释放(点按一次,不必长按)
+</p>
+
+# 批处理
+## 镜像
+<code batch>
+robocopy D:\ F:\mir_D /XD "D:\Dropbox\.dropbox.cache" /MIR /MT:100
+</code>
+## GET
+Ping “能不能到那台机器”，只检查 IP 层可达性。
+    很多服务器屏蔽 ICMP，ping 可能失败，但 HTTP 请求可以成功。
+    仅能确认网络层连通性，不能确认 VPN 的路由、DNS 或应用层流量是否真的走了 VPN。
+    在中国或受防火墙限制的网络环境下，ICMP 可能被阻断而 TCP/HTTPS 可以通。
+GET 走应用层 HTTP/HTTPS 协议，不仅要到机器，还要确认能正常拿到网页/数据
+    能确认 VPN 是否真的把应用流量转发出去。
+    可以检测 DNS 解析是否走 VPN（比如访问被屏蔽网站）。
+    可以确认目标服务是否可达，以及返回的状态码是否正常。
+    相比 ping 略慢，需要完整的 TCP 三次握手 + HTTPS 握手。
+<code batch>
+@echo off
+ 
+for /F "tokens=1-4 delims=:.," %%a in ("%TIME%") do set /A START_MS=(%%c*1000)+%%d*10
+curl -I https://www.google.com
+for /F "tokens=1-4 delims=:.," %%a in ("%TIME%") do set /A END_MS=(%%c*1000)+%%d*10
+ 
+set /A DURATION_MS=END_MS-START_MS
+ 
+echo Request duration: %DURATION_MS% ms
+pause
+</code>
+
+## 目录内文件清单
+<code batch>
+dir /b /a-d
+</code>
+
+# dropbox忽略
+<code powershell>
+Set-Content -Path 'D:\Dropbox\diff4x.github.io\.git' -Stream com.dropbox.ignored -Value 1
+Set-Content -Path 'D:\Dropbox\TxnLang\.git' -Stream com.dropbox.ignored -Value 1
+Set-Content -Path 'D:\Dropbox\diff4x.github.io\_build\jar\gen\target' -Stream com.dropbox.ignored -Value 1
+Set-Content -Path 'D:\Dropbox\diff4x.github.io\src\third\last-page' -Stream com.dropbox.ignored -Value 1
+Set-Content -Path 'D:\Dropbox\diff4x.github.io\_build\jar\err.log' -Stream com.dropbox.ignored -Value 1
+
+Clear-Content -Path 'D:\Dropbox\diff4x.github.io\src\jar\gen\target' -Stream com.dropbox.ignored
+</code>
+
+# chrome
+## 翻译引擎
+    shortcut用多个1, 按1看提示,错了接着按1直到正确
+        引擎a, 1,翻译为中文
+        引擎b, 11,翻译为英文
+        引擎c, 111,翻译为中文
+        引擎d, 1111,翻译为英文
+    https://translate.google.com/?sl=auto&tl=en&text=%s&op=translate
+    https://translate.google.com/?tl=zh-CN&sl=auto&text=%s&op=translate
+
+# 硬件指纹
+安卓中不管是工作资料还是新用户
+    硬件指纹层面，永远是同一台手机, 区别只在“软件指纹”和“数据隔离层级”
+    隔离强度从弱到强大致是
+        普通多开
+        工作资料
+        新用户
+        容器沙箱
+        虚拟化
+        真机多设备
+vmware
+    对虚拟机里的系统来说，它看到的是 VMware 生成的一套“假硬件”
+    很多软件不仅看“硬件指纹”，还会判断
+        BIOS 字符串包含 VMware
+        网卡厂商是 VMware
+        特殊驱动 / 设备名
+    指纹不同，仍容易被识别为“虚拟环境”
+
+## 调试台
+waterfall 时间轴瀑布流
+preserve log 页面重载时保留控制台日志
+打断点进入局部作用域然后可以直接调用该作用域内的任何私有方法了
+<code js>
+function tt(mode) {
+    if (window.__tt_start == null) {
+        window.__tt_start = Date.now();
+        console.log("⏱️ 开始计时");
+    } else {
+        const diff = Date.now() - window.__tt_start;
+
+        const minutes = Math.floor(diff / 60000);
+        const seconds = Math.floor((diff % 60000) / 1000);
+        const ms = diff % 1000;
+
+        console.log(`⏱️ 耗时：${minutes}分 ${seconds}秒 ${ms}毫秒`);
+
+        if (mode === 1) {
+            delete window.__tt_start;
+            console.log("🔄 已重置计时");
+        } else {
+            console.log("⏳ 计时仍在继续..");
+        }
+    }
+}
+</code>
+
+# P2P
+P2P雏形起自Napster（1999, 主要用于 MP3 音乐分享）, 有中央服务器负责索引, 文件在用户之间传输, 因为版权争议巨大, 被法院关闭（2001）, 但理念已经扩散出去
+P2P 是“人人互相传输数据”的网络思想，而 BT（BitTorrent） 是基于这种思想实现的文件分发协议，是最成功的 P2P 应用之一
+P2P 社区的演化结果是：从“完全开放共享”，逐渐分裂成“公开混乱网络(不做种只下不传导致公共网络质量迅速下降) + 规则化私有tracker社区”，本质是在“自由”和“质量”之间做权衡
+
+DHT是一个没有服务器的“全网查找系统”（去中心化查找）
+    每个节点（BT 客户端）都参与网络, 维护一小部分“路由表”, 每个资源有一个 key（hash）
+    “谁有这个 hash？”, 先问几个节点, 他们告诉你“更接近目标的节点”, 一步步逼近, 最终找到拥有该资源的 peers
+DHT 的厉害之处在于完全去中心化, 没有 Tracker（服务器）, 抗封锁(关掉某个网站没用, 网络仍然存在)
+    但它缺三样东西：身份（谁是谁）, 规则（行为约束）, 激励（为什么要上传）, 而 private tracker 恰好补上这三点
+
+Magnet 是一套标准化 URI 协议，用“hash + 参数”的方式描述一个 P2P 文件资源，让客户端通过 DHT或私有Tracker去网络中找到真正的数据来源
+torrent 文件本质上是结构化数据, 包含文件信息和分块信息等, 如同先拿说明书再下载, 可以断点续传和进行文件完整性验证
+
+运营商对 P2P 特别敏感是因为一个热门种子可能瞬间爆发, 成千上万人同时互传, 难以预测流量峰值, 同时P2P 会绕过服务器缓存（CDN失效）导致带宽成本上升, 且可能涉及版权内容传播
+
+下载时不要用主力ip,以免收到服务器商家的侵权通知
+
+# Tor
+Tor 起源于军用匿名通信研究，后来发展为开源全球网络，通过志愿者节点和洋葱路由技术，成为现代互联网中最重要的隐私与反审查基础设施之一, 它是一种让你“通过多层中转来隐藏来源”的网络, 把你的网络请求一层层“包起来”，再通过多台节点转发
+    随机选几个节点（通常3个）
+        第1个节点只知道“你是谁”，不知道内容
+        第2个节点只知道中转
+        第3个节点只知道目标网站
+    没有人能同时知道你是谁和你访问了什么
+    Tor 的局限是速度慢, 因为多跳中转
+    不是“绝对匿名”, 例如错误配置, 浏览器指纹等问题
+
+Tor Browser是一个“客户端软件”, 引导进入中继层, 依赖的是全球志愿者运行的节点网络 + Tor 项目维护的少量目录权威节点，它不是中心服务器，而是一个用少量协调机制支撑的分布式系统
+    基于 Firefox 改造自动连接 Tor 网络, 不需要你手动配置节点
+    内置隐私保护, 禁用追踪脚本, 防指纹识别, 限制插件
+    自动识别 onion 地址, 不走 DNS
+.onion 是 Tor 专用域名, 只能在 Tor 网络里访问, 是Tor 里的“隐藏服务”和专用地址体系
+    不在普通 DNS 里
+    双向匿名(访问者匿名, 服务器也匿名)
+    没有出口节点
+Onion 服务运行在 Tor 内部, 不在公网注册真实地址, 只公布一个 .onion 地址（由公钥生成）, 外界根本不知道服务器在哪
+    服务器会随机选择几个 Tor 节点(引入点), 告诉它们“有人想找我，就来这里传话”, 这些节点充当“中间联系人”
+访问非 onion 地址 → Tor → 出口节点 → 网站
+    其中出口节点能看到未加密流量
+访问 onion 地址时
+    在 Tor 网络里找到它的引入点
+    你自己选一个“会合点”
+    通知服务器“来这个点见面”
+    双方都建立到这个点的加密通道, 最终你不知道服务器在哪, 服务器也不知道你是谁
+任何人都可以搭建onion 服务器, 只要你运行了 Tor 并开启“隐藏服务（Onion Service）”，你就已经在运行一个 onion 服务器了
+    启动 Tor 创建隐藏服务配置, Tor 自动生成一对密钥, 私钥（保存在你机器）, 用公钥计算出 .onion 地址
+    私钥是这个 .onion 身份的“唯一控制权凭证”, 拥有私钥就能通过Tor启动这个 onion 网站或冒充这个网站（如果私钥泄露）
+        如果你换服务器, 只要私钥不变, onion 地址不变, 服务可以“搬家但不换身份”
+自己生成公布 onion 地址, 或经目录网站收集 onion 地址, Tor 网络本身不会帮你“搜索所有 onion 网站”
+普通服务器必须有公网 IP, 用户直接访问 IP
+onion 服务器(任何运行 Tor 并开启隐藏服务的普通电脑或云主机)完全相反, 它不依赖公网 IP, 也不需要开放端口, 不是“别人访问服务器”，而是“双方在 Tor 内部会面”
+
+# giscus
+giscus
+https://github.com/apps/giscus
+https://giscus.app/
+GitHub CLI 
+https://cli.github.com/
+
+<code sh>
+# 授权
+gh auth login
+
+# 获取 data-repo-id
+gh api repos/diff4x/comments -q ".node_id"
+
+# 获取 data-category-id
+gh api graphql -f query="query { repository(owner: \"diff4x\", name: \"comments\") { discussionCategories(first: 10) { nodes { id name } } } }" -q ".data.repository.discussionCategories.nodes[] | \"\(.name): \(.id)\""
+</code>
+
+# GCP
+## Street View Publish
+在谷歌街景中发布个人全景图
+### 参考
+    REST
+        https://developers.google.com/streetview/publish/reference/rest/?apix=true
+    Place ID Finder
+        https://developers.google.com/maps/documentation/javascript/examples/places-placeid-finder
+
+### 准备
+Google Cloud Console 创建新项目
+    https://console.cloud.google.com/projectcreate
+API & Services
+    Enable APIs and services
+        搜索并启用 Street View Publish API
+    OAuth consent screen 
+        User type
+            External
+        Audience
+            Test users
+                Add users
+        Clients
+            Create OAuth client ID
+                Application type
+                    Web app
+                Authorized JavaScript origins
+                    例如 http://localhost:8000
+            保存 client_id
+        Data Access
+            scope 增加
+                https://www.googleapis.com/auth/streetviewpublish
+
+### 交互
+先向 Google 服务器请求一个专门的、临时的上传地址。
+    POST： https://streetviewpublish.googleapis.com/v1/photo:startUpload
+    Header： 需要附带你的 OAuth 2.0 Authorization: Bearer YOUR_ACCESS_TOKEN。
+    响应： 服务器会返回一个 JSON，其中包含一个 uploadUrl。你需要将这个 URL 提取出来用于下一步。
+将本地 JPEG 图像文件作为二进制流上传到第一步获取的 uploadUrl
+    POST： 上一步返回的 uploadUrl。
+    Header： Authorization: Bearer YOUR_ACCESS_TOKEN 以及 Content-Type: image/jpeg。
+    Body： 全景图的原始二进制字节流 (Raw image bytes)。
+提交元数据（如经纬度、朝向）正式发布
+    POST： https://streetviewpublish.googleapis.com/v1/photo
+    Header： Authorization: Bearer YOUR_ACCESS_TOKEN 以及 Content-Type: application/json。
+    Body (JSON 示例)： 
+<code json>
+{
+  "uploadReference": {
+    "uploadUrl": "前面获取的临时上传地址"
+  },
+  "pose": {
+    "latLngPair": {
+      "latitude": 22.390738,        // 南纬, 西经用负数
+      "longitude": 113.370427
+    },
+    "heading": 105                  // 照片正中心的朝向（正北为 0，正东为 90）
+  },
+  "captureTime": {
+    "seconds": "1755360000"         // Unix 时间戳
+  },
+  "places": [
+    {
+      "placeId": "Place_ID"
+    }
+  ]
+}
+</code>
+
+更新
+<code json>
+{
+  "pose": {
+    "heading": 95
+  },
+  "places": [
+    {
+      "placeId": "新 Place_ID"
+    }
+  ]
+}
+</code>
+
+### 全景图要求
+JPEG 格式
+宽高比 2:1
+至少 750 万像素
+单张图片不应超过 50MB
+带有全景 XMP 标签
+
+### 旧 webp 全景加工
+#### 转 jpeg
+<code bash>
+pip install Pillow
+</code>
+<code py>
+from PIL import Image
+
+im = Image.open("input.webp")
+# 必须转换为 RGB 模式（因为 WebP 可能包含 Alpha 透明通道，而 JPEG 不支持）
+im_rgb = im.convert("RGB")
+im_rgb.save("output.jpg", "JPEG", quality=95)
+</code>
+
+#### 注入 XMP 标签
+https://sourceforge.net/projects/exiftool/files/exiftool-13.59_64.zip/download
+<code batch>
+exiftool -ProjectionType="equirectangular" -UsePanoramaViewer="True" 20250817165030.jpg
+</code>
+
+## Google Tasks
+API & Services
+    Enable APIs and services
+        搜索并启用 Tasks
+    OAuth consent screen 
+        User type
+            External
+        Audience
+            Test users
+                Add users
+        Clients
+            Create OAuth client ID
+                Application type
+                    Desktop app
+            保存 client_id
+        Data Access
+            scope 增加
+                https://www.googleapis.com/auth/tasks.readonly
+
+# git
+## 已push的commit尖端合并
+--soft 不会丢代码，它只是把这几个 commit 撤掉，同时把所有改动放到暂存区
+<code sh>
+# 截止于
+git reset --soft c51665f^
+git commit -m "sth"
+# 检查
+git log --oneline -20
+git push --force-with-lease
+</code>
+
+## 忽略已跟踪的文件
+如果以前已经执行过add或commit, Git 已经记录了它们, 后来再加 .gitignore 不会自动把它们从 Git 的跟踪列表里移除
+<code bash>
+git rm --cached jar/err.log
+git rm --cached -r video/vtt/
+</code>
+
+## 查找占用方
+资源监视器, cpu, 关联句柄搜索栏贴进文件地址
+</pre>
+ </body>
+</html>

@@ -1,0 +1,15 @@
+html/__*.html
+src/js/data/shadow*
+gallery/diary/
+
+Playboy Collection - 1377 Issues/
+gallery/playboy/
+MIYUKI/
+SpongeBob SquarePants/
+vtt/
+big/
+
+_build/temp/
+_build/privy/
+_build/swamp.exe
+*.swamp.tmp

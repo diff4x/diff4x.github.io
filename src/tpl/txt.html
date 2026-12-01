@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-ui="light">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self';">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../css/font.css">
+<title>TXT Viewer</title>
+<link rel="stylesheet" href="../css/txt-viewer.css">
+</head>
+<body>
+    <div id="progressBar"></div>
+
+    <div id="readerViewport">
+        <div id="readerStage" tabindex="0"><div class="txt-loading">正在加载文档...</div></div>
+    </div>
+
+    <div id="statusHud">
+        <span id="hudChapter"></span>
+        <span id="hudRight">0.0%</span>
+    </div>
+
+    <div id="pinyinTooltip"></div>
+    <div id="excerptBtn">✏️ 摘抄</div>
+
+    <div id="barTrigger" title="点击呼出顶部控制条">
+        <div class="trigger-pill"></div>
+    </div>
+
+    <header id="topBar" aria-label="TXT 阅读控制条">
+        <div class="tb-inner">
+            <div class="tb-meta">
+                <span id="fileTitle">Loading...</span>
+                <span id="fileMetaSub">--</span>
+            </div>
+
+            <span class="tb-sep"></span>
+
+            <div class="tb-group">
+                <button id="tocBtn" class="tb-btn" type="button" title="打开目录">目录</button>
+                <button id="addBmBtn" class="tb-btn" type="button" title="为当前位置添加书签 (快捷键 B)">+ 书签</button>
+                <button id="bmListBtn" class="tb-btn" type="button" title="查看本书书签">书签 (0)</button>
+            </div>
+
+            <span class="tb-sep"></span>
+
+            <div class="tb-group">
+                <span class="tb-slider-wrap" title="调整字号">
+                    字号<input type="range" id="fontSizeSlider" min="13" max="34" step="1" value="18"><input type="number" id="fzInput" class="tb-num" min="10" max="60" step="1" value="18" aria-label="字号数值"><span class="tb-unit">px</span>
+                </span>
+                <span class="tb-slider-wrap" title="调整行高">
+                    行高<input type="range" id="lineHeightSlider" min="1.3" max="2.6" step="0.05" value="1.85"><input type="number" id="lhInput" class="tb-num" min="1.0" max="4.0" step="0.05" value="1.85" aria-label="行高数值">
+                </span>
+                <span class="tb-slider-wrap" title="调整参考栏宽 (自动 1/2/3 栏)">
+                    栏宽<input type="range" id="colWidthSlider" min="280" max="680" step="20" value="440"><input type="number" id="cwInput" class="tb-num" min="200" max="2000" step="10" value="440" aria-label="栏宽数值">
+                </span>
+            </div>
+
+            <span class="tb-sep"></span>
+
+            <div class="tb-group">
+                <button class="tb-btn preset-btn" data-theme="light" type="button">亮色</button>
+                <button class="tb-btn preset-btn" data-theme="dark" type="button">暗色</button>
+                <label class="tb-color" title="文字颜色">字<input type="color" id="fgColor"></label>
+                <label class="tb-color" title="背景颜色">底<input type="color" id="bgColor"></label>
+            </div>
+
+            <span class="tb-sep"></span>
+
+            <div class="tb-group">
+                <select id="encodingSelect" class="tb-select" title="文件编码">
+                    <option value="auto">编码: 自动</option>
+                    <option value="utf-8">UTF-8</option>
+                    <option value="gb18030">GB18030</option>
+                    <option value="big5">Big5</option>
+                    <option value="utf-16le">UTF-16LE</option>
+                    <option value="utf-16be">UTF-16BE</option>
+                </select>
+                <button id="scopeToggleBtn" class="tb-btn" type="button" title="切换主站搜索框为搜本书或搜全站">搜本书</button>
+            </div>
+
+            <div class="tb-right">
+                <button id="resetBtn" class="tb-btn" type="button" title="恢复默认排版与配色">重置</button>
+                <button id="closeBarBtn" class="tb-btn" type="button" title="收起横条 (Esc)">▲</button>
+            </div>
+        </div>
+    </header>
+
+    <div id="tocPopover" class="tb-popover" hidden>
+        <div class="pop-head">
+            <span>目录</span>
+            <input type="text" id="tocSearch" class="pop-search" placeholder="过滤章节...">
+        </div>
+        <div id="tocList" class="pop-body"></div>
+    </div>
+
+    <div id="bmPopover" class="tb-popover" hidden>
+        <div class="pop-head">
+            <span id="bmPopTitle">书签</span>
+            <button id="clearBmBtn" class="tb-btn" type="button">清空</button>
+        </div>
+        <div id="bmList" class="pop-body"></div>
+    </div>
+
+    <script src="../third/other/encoding.min.js"></script>
+    <script type="module" src="../js/txt-viewer.js"></script>
+</body>
+</html>

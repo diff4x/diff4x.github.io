@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN" style="background-color: #408fc4">
+
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'wasm-unsafe-eval' https://giscus.app; worker-src 'self' blob:; object-src 'none'; base-uri 'self';">
+  <meta name="viewport" content="width=1024, viewport-fit=cover" />
+  <link id="font-css" rel="stylesheet" href="src/css/font.css" media="print">
+  <noscript><link rel="stylesheet" href="src/css/font.css"></noscript>
+  <title>diff4x&#39;s digital swamp</title>
+  <link rel="icon" id="favicon" href="favicon.ico">
+  <link rel="stylesheet" type="text/css" id="css" href="src/css/index.css">
+</head>
+
+<body>
+  <div id="stage">
+    <iframe style="border: none" id="content" name="content" allow="autoplay; fullscreen"></iframe>
+    <iframe style="border: none" id="side" name="side" allow="clipboard-write; autoplay; fullscreen"></iframe>
+
+    <div id="search" style="display: none">
+      <div id="searchResults" role="listbox" tabindex="0"></div>
+      <input type="search" enterkeyhint="search" id="searchInput" placeholder="search..">
+      <input id="clear" type="button" value="clear">
+      <div id="searchHistory" role="listbox" tabindex="0"></div>
+    </div>
+
+    <div id="giscus-popup" class="elastic-anim" style="display: none;">
+      <div id="popup-header">
+        <button id="close-popup">✖</button>
+      </div>
+      <div id="giscus-container" style="width:100%; height: calc(100% - 30px);"></div>
+    </div>
+  </div>
+
+  <div id="touchpad-panel"></div>
+
+  <!-- PARAM-BEGIN -->
+<script type="application/json" id="site-param">
+{
+  "data_category_id": "DIC_kwDOSlizX84C9qT-",
+  "data_repo": "diff4x/comments",
+  "data_repo_id": "R_kgDOSlizXw",
+  "github_page": "diff4x.github.io",
+  "sim_port": "9000",
+  "update_interval": 10000,
+  "update_interval_local": 2000
+}
+</script>
+<!-- PARAM-END -->
+  <script src="src/js/site-core.js" charset="UTF-8" defer></script>
+  <script id="js" type="text/javascript" charset="UTF-8" src="src/js/index.js" defer></script>
+
+</body>
+</html>

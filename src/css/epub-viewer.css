@@ -1,0 +1,83 @@
+@charset "UTF-8";
+/* epub-viewer.css —— EPUB (Bibi) 书内搜索作用域按钮、定位脉冲与外层拼音/摘抄浮窗样式 */
+
+#epubSearchScope {
+    height: 26px;
+    margin: 7px 6px 0 4px;
+    padding: 0 9px;
+    border-radius: 4px;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    background: rgba(255, 255, 255, 0.9);
+    color: #1f2937;
+    font-size: 12px;
+    font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+    line-height: 24px;
+    cursor: pointer;
+    white-space: nowrap;
+    vertical-align: top;
+    box-sizing: border-box;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#epubSearchScope:hover {
+    background: #eef2f7;
+}
+
+#epubSearchScope.is-global {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: #fff;
+}
+
+.epub-hit-pulse {
+    position: fixed;
+    pointer-events: none;
+    border: 2px solid #ea580c;
+    background: rgba(249, 115, 22, 0.22);
+    border-radius: 3px;
+    z-index: 999999;
+    animation: epubHitPulse 1.05s ease-out forwards;
+}
+
+@keyframes epubHitPulse {
+    0% { transform: scale(1.16); opacity: 1; }
+    100% { transform: scale(1); opacity: 0; }
+}
+
+/* --- 外层拼音与摘抄浮窗（章节 iframe 无脚本沙箱下由外层统一渲染） --- */
+
+.pinyin-tooltip {
+    position: fixed;
+    display: none;
+    pointer-events: none;
+    z-index: 2147483647;
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+    line-height: 1.4;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+#excerpt-pop-btn {
+    position: fixed;
+    display: none;
+    background: #516194;
+    color: #fff;
+    padding: 1px 7px;
+    border-radius: 6px;
+    font-size: 13px;
+    line-height: 1.45;
+    cursor: pointer;
+    z-index: 2147483647;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#excerpt-pop-btn.is-done {
+    background: #10b981;
+}
