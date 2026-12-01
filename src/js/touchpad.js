@@ -371,7 +371,6 @@ function installVirtualCursor() {
 // --- 触控板面板初始化与事件路由 ---
 
 export function initTouchpad(ctx = {}) {
-    'use strict';
     const isMobile = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     if (!isMobile) return;
     installVirtualCursor();

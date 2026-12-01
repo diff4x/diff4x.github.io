@@ -708,7 +708,9 @@ async function bootSite() {
     });
 
     if (isTouchDevice) {
-        import('./touchpad.js').then(m => m.initTouchpad({ emitEvent }));
+        import('./touchpad.js')
+            .then(m => m.initTouchpad({ emitEvent }))
+            .catch(err => console.error('[Touchpad] 加载失败:', err));
     }
 }
 

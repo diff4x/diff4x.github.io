@@ -1540,5 +1540,7 @@ if (store.online_flag === "0") {
 }
 
 if (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) {
-  import('/src/js/touchpad.js').then(m => m.initTouchpad({})).catch(() => {});
+  import('/src/js/touchpad.js')
+    .then(m => m.initTouchpad({}))
+    .catch(err => console.error('[Touchpad] 加载失败:', err));
 }
