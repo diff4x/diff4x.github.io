@@ -310,6 +310,25 @@ oi2000 初始本金
 - `[2]` 编译 Wasm：经 `wasm-stage` 执行 `wasm-pack` + `wasm-opt -Oz`，复制 `.wasm` 与胶水脚本至 `src/wasm/`；完成后必须执行 `gen`。
 - `[3]` 全部编译：依次执行 `[1]` 和 `[2]` 并启动新版控制台。
 
+### 3.1.5 本地编译环境配置（便携 MinGW64 + GNU 工具链）
+
+编译 `_build/swamp.exe` 与 `src/wasm/` 可直接复用本地便携版 `mingw64`，搭配 `rustup-init.exe` 与 `wasm-pack-init.exe` 组成轻量构建环境，无需安装 Visual Studio。
+
+- **一次配置长期复用**：工具链、`wasm32` 目标库与 `wasm-pack` 均持久化在用户目录（`~/.rustup`、`~/.cargo`），后续迭代只需直接运行 `build.bat`。
+  1. **配置 `mingw64` 路径**：将便携包 `bin` 目录加入系统或用户环境变量 `PATH`；新开终端执行 `gcc --version` 确认生效。
+  2. **安装 Rust（GNU 工具链）**：运行 `rustup-init.exe`：选 `Customize installation`，将 `Default host triple` 设为 **`x86_64-pc-windows-gnu`**，其余项一路回车保持默认。
+  3. **添加 Wasm 目标库**：新开终端执行 `rustup target add wasm32-unknown-unknown`。
+  4. **安装 `wasm-pack`**：双击运行官方 `wasm-pack-init.exe` 完成自动配置（或从 GitHub Releases 下载便携压缩包，将 `wasm-pack.exe` 直接放进 `%USERPROFILE%\.cargo\bin\`）。
+  5. **环境自检**：新开终端依次确认以下三项均正常：
+     - `rustc -vV` 输出包含 `host: x86_64-pc-windows-gnu`；
+     - `rustup target list --installed` 列出 `wasm32-unknown-unknown`；
+     - `wasm-pack --version` 正常返回版本号。
+
+- **注意事项**：
+  - **便携包运行时对齐（MSVCRT vs UCRT）**：`x86_64-pc-windows-gnu` 默认匹配 **MSVCRT** 版 MinGW64；若便携包为较新的 **UCRT** 版且在编译 C 依赖时出现链接符号冲突，请更换为 MSVCRT 版 MinGW64（可用 `gcc -v` 查看 `Target` 核对）。
+  - **勿用 `cargo install wasm-pack`**：MinGW 下源码编译易因底层 C/OpenSSL 依赖失败，坚持用 `wasm-pack-init.exe` 或官方预编译包（Release 文件名虽带 `msvc`，作为独立工具在 GNU 环境下完全通用）。
+  - **首次编 Wasm 需连通 GitHub**：初次执行 `wasm-pack build` 时会自动拉取并缓存 `wasm-bindgen-cli` 与 `wasm-opt`，缓存落盘后后续构建不再重复下载。
+  - **终端重载与依赖边界**：修改 `PATH` 或装完工具后需重开终端生效；本仓库当前依赖（`rustls-tls`、`windows-sys`、`libwebp` 等）均适配 GNU 工具链，仅当未来引入强绑定 Windows 原生 C++ SDK 的新 crate 时，才需考虑补装 MSVC Build Tools。
 ---
 
 ## 3.2 协作约定

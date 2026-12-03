@@ -151,9 +151,14 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
     favListBtn.onclick = () => loadPlaylist(getCleanFavList(store), 'Favorite Songs');
     allBtn.onclick = () => {
         if (!window.data || window.data.length === 0) return;
+        const isOnline = store.online_flag === "1";
         const allSongs = [];
         for (let i = 3; i < window.data.length; i += 4) {
-            if (window.data[i] === "audio") allSongs.push(window.data[i - 1]);
+            if (window.data[i] !== "audio") continue;
+            if (isOnline && typeof window.data[i - 2] === "string" && window.data[i - 2].includes("localOnly")) {
+                continue;
+            }
+            allSongs.push(window.data[i - 1]);
         }
         loadPlaylist(allSongs, 'All');
     };
