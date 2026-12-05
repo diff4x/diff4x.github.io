@@ -510,7 +510,10 @@ async function collectBackupData(ctx, selections) {
         }
         data.marks = marksArray;
     }
-    if (want('last_li_a')) data.last_li_a = store.last_li_a || [];
+    if (want('last_li_a')) {
+        data.last_li_a = store.last_li_a || [];
+        data.pinned_history = store.pinned_history || [];
+    }
     if (want('layout')) {
         data.layout_content_flex = store.layout_content_flex;
         data.layout_side_flex = store.layout_side_flex;
@@ -569,7 +572,21 @@ const restoreData = async (data, selections) => {
         store.favList = sc ? sc.sanitizeAudioList(data.favList) : [];
     }
     if (selections.includes('marks') && data.marks !== undefined) store.ss_marks_lifepod = data.marks;
-    if (selections.includes('last_li_a') && data.last_li_a !== undefined) store.last_li_a = data.last_li_a;
+    if (selections.includes('last_li_a')) {
+        if (data.last_li_a !== undefined) store.last_li_a = data.last_li_a;
+        if (Array.isArray(data.pinned_history)) {
+            const seen = new Set();
+            const cleanPinned = [];
+            for (const p of data.pinned_history) {
+                if (typeof p === 'string' && p && !seen.has(p)) {
+                    seen.add(p);
+                    cleanPinned.push(p);
+                    if (cleanPinned.length >= 10) break;
+                }
+            }
+            store.pinned_history = cleanPinned;
+        }
+    }
     if (selections.includes('layout') && data.layout_content_flex !== undefined) store.layout_content_flex = data.layout_content_flex;
     if (selections.includes('layout') && data.layout_side_flex !== undefined) store.layout_side_flex = data.layout_side_flex;
     if (selections.includes('positions') && data.positions !== undefined) store.positions = data.positions;
@@ -722,7 +739,7 @@ export function rebirth(ctx) {
                             switch (opt.key) {
                                 case 'favList': hasData = loadedData.favList !== undefined; break;
                                 case 'marks': hasData = loadedData.marks !== undefined; break;
-                                case 'last_li_a': hasData = loadedData.last_li_a !== undefined; break;
+                                case 'last_li_a': hasData = loadedData.last_li_a !== undefined || loadedData.pinned_history !== undefined; break;
                                 case 'layout': hasData = loadedData.layout_content_flex !== undefined; break;
                                 case 'positions': hasData = loadedData.positions !== undefined; break;
                                 case 'searchHistory': hasData = loadedData.searchHistory !== undefined; break;

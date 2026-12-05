@@ -306,19 +306,58 @@ a#a3 {
     transition: all 0.2s;
 }
 
+.history-row-pinned {
+    background: #f4f8ff;
+}
+
+.history-row-pinned-last {
+    border-bottom: 2px solid #cbd5e1;
+}
+
 .history-row:hover,
 .history-row[data-touchpad-hover] {
     color: #2268f9 !important;
     background-color: #e0fff6 !important;
 }
 
+.history-row .pin-btn {
+    opacity: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 12px;
+    color: #aaa !important;
+    margin-left: 8px;
+    user-select: none;
+    transition: opacity 0.1s, color 0.15s;
+    font-family: monospace;
+    text-decoration: none !important;
+}
+
+.history-row .pin-btn.is-pinned {
+    color: #2268f9 !important;
+}
+
+.history-row .pin-btn:hover {
+    color: #ff5722 !important;
+}
+
 .history-row .mark-btn {
     opacity: 0;
-    transition: opacity 0.1s;
+    white-space: nowrap;
+    color: #aaa !important;
+    transition: opacity 0.1s, color 0.15s;
+    text-decoration: none !important;
+}
+
+.history-row .mark-btn:hover {
+    color: #ff5722 !important;
 }
 
 .history-row:hover .mark-btn,
-.history-row[data-touchpad-hover] .mark-btn {
+.history-row[data-touchpad-hover] .mark-btn,
+.history-row:hover .pin-btn,
+.history-row[data-touchpad-hover] .pin-btn {
     opacity: 1;
 }
 
@@ -327,6 +366,7 @@ a#a3 {
     overflow: hidden;
     text-overflow: ellipsis;
     flex: 1;
+    min-width: 0;
 }
 
 .history-empty {

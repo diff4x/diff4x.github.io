@@ -11,6 +11,8 @@ const RIGHT_CLICK_DOUBLE_MS = 300;          // 判定右键双击的时间窗 (m
 const RIGHT_CLICK_DISTANCE = 8;             // 判定右键双击的最大位移 (px)
 const RECENT_WINDOW_MS = 4320 * 60 * 1000;  // 近期更新高亮窗口 (72 小时, ms)
 const HOVER_PREVIEW_DELAY_MS = 350;         // 悬停缩略图延迟 (ms)
+const HISTORY_MAX = 50;                     // 普通历史记录条数上限
+const PINNED_HISTORY_MAX = 10;              // 固定栏条目上限 (FIFO)
 
 // 侧栏运行态与通道
 const $ = sel => document.querySelector(sel);
@@ -27,7 +29,7 @@ let lastMouseY = 0;
 let commentCounts = {};
 
 window.childId = childId;
-const store = createStore({ last_li_a: [] });
+const store = createStore({ last_li_a: [], pinned_history: [] });
 const ctxId = window.top === window.self ? "index" : window.childId;
 const bus = window.top.SiteCore.createBus(ctxId, window);
 const emitEvent = bus.emit;
@@ -191,14 +193,18 @@ function createMarkButton(path) {
     const btn = document.createElement("span");
     btn.className = "mark-btn";
     btn.dataset.path = path;
-    btn.textContent = window.MarkSystem.urls.has(path) ? "[UnMark]" : "[Mark]";
+    btn.textContent = (window.MarkSystem && window.MarkSystem.urls.has(path)) ? "[UnMark]" : "[Mark]";
 
     btn.addEventListener("click", async e => {
         e.preventDefault();
         e.stopPropagation();
+        if (!window.MarkSystem) return;
         const marked = await window.MarkSystem.toggle(path);
-        btn.textContent = marked ? "[UnMark]" : "[Mark]";
-        document.querySelectorAll(`[data-path="${CSS.escape(path)}"]`).forEach(el => {
+        const escapedPath = CSS.escape(path);
+        document.querySelectorAll(`.mark-btn[data-path="${escapedPath}"]`).forEach(el => {
+            el.textContent = marked ? "[UnMark]" : "[Mark]";
+        });
+        document.querySelectorAll(`a[data-path="${escapedPath}"], .history-row[data-path="${escapedPath}"]`).forEach(el => {
             el.classList.toggle("item-marked", marked);
         });
     });
@@ -301,7 +307,7 @@ async function mark() {
                 const path = a.dataset.path;
                 if (path) a.classList.toggle("item-marked", this.urls.has(path));
             });
-            document.querySelectorAll(".history-list span[data-path]").forEach(el => {
+            document.querySelectorAll(".history-list .history-row[data-path]").forEach(el => {
                 const path = el.dataset.path;
                 if (path) el.classList.toggle("item-marked", this.urls.has(path));
             });
@@ -508,45 +514,121 @@ function flashMenu(menuEl) {
     setTimeout(() => { menuEl.style.display = ""; }, 100);
 }
 
-function renderHistoryList(container) {
+function getPinnedHistory() {
+    const raw = store.pinned_history;
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const p of raw) {
+        if (typeof p === "string" && p && !seen.has(p)) {
+            seen.add(p);
+            out.push(p);
+            if (out.length >= PINNED_HISTORY_MAX) break;
+        }
+    }
+    return out;
+}
+
+// 固定栏采用 FIFO：新固定条目插至顶部，超出上限时淘汰底部最旧项
+function togglePinHistory(path) {
+    if (!path) return;
+    const pinned = getPinnedHistory();
+    const idx = pinned.indexOf(path);
+    if (idx !== -1) {
+        pinned.splice(idx, 1);
+    } else {
+        pinned.unshift(path);
+        if (pinned.length > PINNED_HISTORY_MAX) pinned.length = PINNED_HISTORY_MAX;
+    }
+    store.pinned_history = pinned;
+}
+
+function createPinButton(path, isPinned, onToggle) {
+    const btn = document.createElement("span");
+    btn.className = isPinned ? "pin-btn is-pinned" : "pin-btn";
+    btn.dataset.pinPath = path;
+    btn.textContent = isPinned ? "[Unpin]" : "[Pin]";
+
+    btn.addEventListener("click", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePinHistory(path);
+        if (typeof onToggle === "function") onToggle();
+    });
+
+    return btn;
+}
+
+function createHistoryRow(path, { isPinned, isPinnedSection, isLastPinned, onPinToggle }) {
+    const row = document.createElement("span");
+    let cls = "history-row";
+    if (isPinnedSection) cls += " history-row-pinned";
+    if (isLastPinned) cls += " history-row-pinned-last";
+    row.className = cls;
+    row.dataset.path = path;
+    if (window.MarkSystem && window.MarkSystem.urls.has(path)) row.classList.add("item-marked");
+
+    const label = document.createElement("span");
+    label.className = "history-label-text";
+    label.textContent = getFileNameFromPath(path);
+    label.title = path;
+    row.appendChild(label);
+
+    row.appendChild(createPinButton(path, isPinned, onPinToggle));
+    row.appendChild(createMarkButton(path));
+
+    row.addEventListener("click", e => {
+        e.stopPropagation();
+        if (e.target.closest(".mark-btn, .pin-btn")) return;
+        const link = document.querySelector(`a[data-path="${CSS.escape(path)}"]`);
+        if (link) { link.click(); show_current(); }
+        else console.warn("未找到对应DOM节点", path);
+    });
+
+    return row;
+}
+
+function renderHistoryList(container, { preserveScroll = false } = {}) {
+    const prevScrollTop = preserveScroll ? container.scrollTop : 0;
     container.innerHTML = "";
 
     let history = store.last_li_a;
     if (!Array.isArray(history)) history = history ? [history] : [];
+    const pinned = getPinnedHistory();
+    const pinnedSet = new Set(pinned);
 
-    if (history.length === 0) {
+    if (pinned.length === 0 && history.length === 0) {
         const empty = document.createElement("span");
         empty.className = "history-empty";
         empty.textContent = "空";
         container.appendChild(empty);
     } else {
-        history.forEach(path => {
-            const row = document.createElement("span");
-            row.className = "history-row";
-            row.dataset.path = path;
-            if (window.MarkSystem.urls.has(path)) row.classList.add("item-marked");
+        const rerender = () => renderHistoryList(container, { preserveScroll: true });
+        const frag = document.createDocumentFragment();
 
-            const label = document.createElement("span");
-            label.className = "history-label-text";
-            label.textContent = getFileNameFromPath(path);
-            label.title = path;
-            row.appendChild(label);
-
-            row.appendChild(createMarkButton(path));
-
-            row.addEventListener("click", e => {
-                e.stopPropagation();
-                if (e.target.classList.contains("mark-btn")) return;
-                const link = document.querySelector(`a[data-path="${CSS.escape(path)}"]`);
-                if (link) { link.click(); show_current(); }
-                else console.warn("未找到对应DOM节点", path);
-            });
-
-            container.appendChild(row);
+        pinned.forEach((path, idx) => {
+            frag.appendChild(createHistoryRow(path, {
+                isPinned: true,
+                isPinnedSection: true,
+                isLastPinned: idx === pinned.length - 1 && history.length > 0,
+                onPinToggle: rerender
+            }));
         });
+
+        history.forEach(path => {
+            frag.appendChild(createHistoryRow(path, {
+                isPinned: pinnedSet.has(path),
+                isPinnedSection: false,
+                isLastPinned: false,
+                onPinToggle: rerender
+            }));
+        });
+
+        container.appendChild(frag);
     }
 
     container.style.display = "flex";
+    if (preserveScroll) container.scrollTop = prevScrollTop;
 }
 
 async function menu() {
@@ -635,7 +717,7 @@ function recordHistory(path) {
     if (!Array.isArray(history)) history = history ? [history] : [];
     history = history.filter(p => p !== path);
     history.unshift(path);
-    if (history.length > 50) history = history.slice(0, 50);
+    if (history.length > HISTORY_MAX) history = history.slice(0, HISTORY_MAX);
     store.last_li_a = history;
 }
 
