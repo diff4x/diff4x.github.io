@@ -7,7 +7,7 @@
   <title>权重模型</title>
  </head>
  <body>
-  <span id="anchor">20261125011202-21.技巧</span>
+  <span id="anchor">20261206102003-21.技巧</span>
   <pre>
 # 权重转化为知识
 本质上是不断根据前面的 Token，预测下一个 Token
@@ -79,50 +79,6 @@ SFT（指令微调）
 能源领域：在石油开采、电力系统等方面，需要对复杂的物理过程进行建模和预测。神经算子可以通过学习历史数据，准确地预测油藏的产量、电力系统的负荷等，为能源的合理开发和利用提供支持。
 生物医学领域：在药物研发、生物成像等方面，需要对生物分子的行为和特性进行研究。神经算子可以通过处理生物分子的结构和动力学数据，帮助科学家更好地理解生物分子的功能，从而加速药物研发的进程。
 
-# 参考已有图片和文字提示生成新图片
-1.以12G的GPU环境为例,下载解压ComfyUI_windows_portable_nvidia.7z
-
-2.下载合适的去审查量化文件放入ComfyUI对应目录
-    qwen-image-2.1-UC-Q8_0.gguf
-        D:\game\ComfyUI_windows_portable\ComfyUI\models\unet\
-    qwen_image_2.1_vae_bf16.safetensors
-        D:\game\ComfyUI_windows_portable\ComfyUI\models\vae\
-    qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors
-        D:\game\ComfyUI_windows_portable\ComfyUI\models\text_encoders\
-
-    关于chrome下载huggingface大型资源对方中途报403导致流量吐血的问题, 改用它自家的hf并禁用xet, 外部python安装huggingface_hub 
-<code batch>
-python -m pip install -U huggingface_hub
-set HF_HUB_DISABLE_XET=1
-python -m huggingface_hub.cli.hf download craftingmod/Qwen3-VL-8B-Heretic-INT8 qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors --local-dir "D:\game\ComfyUI_windows_portable\ComfyUI\models\text_encoders"
-</code>
-set只对当前cmd窗口有效,关掉窗口就失效,下次下载要重新设置
-中途断了重新执行同一条命令即可,已下载的部分会续传,不用从头来
-huggingface现在的大文件基本都存在xet存储上。无论是浏览器还是hf工具,下载时拿到的都是一个带签名会过期的临时链接。网络慢下载时间长中途暂停或断线都会导致链接过期或签名失效从而触发403。Chrome不会重新申请新链接所以每次失败都白费流量
-hf工具遇到失败会重新请求新的下载地址再续传所以更稳
-禁用xet改走传统的LFS通道, xet的高并发下载在不稳定的线路上容易出错
-
-3.git安装支持qwen-image-2.1的gguf节点
-    D:\game\ComfyUI_windows_portable\ComfyUI\custom_nodes目录下, 删除原ComfyUI-GGUF文件夹
-<code sh>
-git clone https://github.com/leejet/ComfyUI-GGUF
-</code>
-
-4.cmd用便携包内自带的python补全依赖
-<code batch>
-D:\game\ComfyUI_windows_portable\python_embeded\python.exe -m pip install -r D:\game\ComfyUI_windows_portable\ComfyUI\custom_nodes\ComfyUI-GGUF\requirements.txt
-</code>
-
-5.ComfyUI基本设置
-运行D:\game\ComfyUI_windows_portable\run_nvidia_gpu.bat调出浏览器本地8188端口
-模板找Qwen-Image 2.1 Image Edit
-进入Image Edit (Qwen Image 2.1)图块子集,node搜索gguf找到Unet Loader (GGUF), 更改连线删除原图块, 搜索Load CLIP,类型qwen_image连线至Generate Text删除原图块
-回到Image Edit (Qwen Image 2.1)主图块, 改选unet_name等等标红位置
-存档为workflow_v0.json再进行后续调校, 位于D:\game\ComfyUI_windows_portable\ComfyUI\user\default\workflows, 每次有效改动后另存为v1、v2..,不要覆盖v0
-
-6.细致调校
-
-
 # 模型蒸馏
 并不是把一个大模型的参数直接复制给另一个模型。
 一种常见的蒸馏方法是：
@@ -134,6 +90,298 @@ D:\game\ComfyUI_windows_portable\python_embeded\python.exe -m pip install -r D:\
 如果教师模型的回答中存在某些特殊且稳定的输出偏好，学生模型会不会把这些特征一起学进去？
 这正是部分反蒸馏指纹研究的基础。
 能不能继承、继承多少，需要实验验证，并不是所有蒸馏都会留下可识别的指纹。
+
+# 调参策略
+固定环境基线
+    硬件环境：Ryzen 9 9955HX3D 16 核 + 48 GB DDR5 + RTX 5070 Ti Laptop 12 GB
+    固定模型：Huihui-Qwen3.6-35B-A3B-Claude-4.7-Opus-abliterated-MTP Q4_K（本体 21.06 GiB + 视觉权重 0.86 GiB）
+    核心物理约束：12 GB 显存无法全载 21 GB 模型，必须走 GPU 与 CPU 内存混合卸载的 MoE 推理路径
+参数分层
+    加载参数（Load Config）：决定显存分配、槽位与模型重载，写入 lm_profile.json 由 0_load_model.bat 强覆写，切换需重载模型（约 15 秒）
+    推理参数（Inference Config）：决定思考深度、采样随机性与输出上限，随每次 API 请求或客户端会话传入，无需重载模型可随时热切
+底线
+    守住共享 GPU 内存趋近于 0 的红线
+        加载侧始终保持 gpu_offload 为 auto，禁止手填偏高的固定 GPU 层数
+        一旦挤爆 12 GB 专用显存落入 Windows 共享 GPU 内存，跨 PCIe 搬运权重会让速度从约 47 t/s 断崖跌至约 8 t/s
+    并发槽位恒定为 1（parallel = 1）
+        单路推理每次仅激活 3B 参数，9955HX3D 配合 DDR5 带宽刚好喂饱
+        多路并发会使不同请求同时命中不同 MoE 专家子集，内存搬运量倍增导致总吞吐反降，且极易触发统一 KV 缓存（kv_unified）爆上下文
+    CPU 线程池锁定 12 至 14
+        匹配 9955HX3D 的 16 个物理大核，兼顾双通道 DDR5 内存带宽与系统前台余量，避免超线程调度争抢
+    常开三项零损加速
+        flash_attention 设为 true
+        kv_cache_quant_k 与 kv_cache_quant_v 设为 q8_0
+        mtp_enabled 设为 true，实测投机解码接受率 60% 至 68%（平均单步 2.8 至 3.0 tokens），是维持 45+ t/s 的核心
+
+## 加载参数
+全局固定加载项
+    parallel：1
+    gpu_offload：auto
+    cpu_threads：12 至 14
+    flash_attention：true
+    offload_kv_cache_to_gpu：true
+    mtp_enabled：true
+关键取舍
+    上下文长度与吐字速度的跷跷板
+        8192：显存余量最大，吐字速度处于天花板区间（45~58 t/s）
+        16384 至 32768：略微多卸载 1~2 层专家到内存，速度仍稳在 35~45 t/s，是日常对话与编程甜点区
+        65536 及以上：必须先屏蔽视觉权重并将 eval_batch_size 降至 512，必要时将 KV 量化降级为 q4_0，切勿直接拉到 262144
+    视觉权重（mmproj-model-f16.gguf）的显存置换
+        占用约 858 MB 显存，在 12 GB 显存中等价于 1~2 层模型权重或数万 tokens 的 KV 缓存空间
+        纯文本或长代码周期可将 disable_vision_mmproj 设为 true，首次屏蔽后重启一次 LM Studio 刷新索引缓存即可生效
+    MTP 投机解码加载开关
+        绝大多数场景保持开启均能显著提速，仅在极高随机采样创意写作出现明显停顿感时才考虑关闭
+<p th>
+应用场景 | context_length | eval_batch_size | kv_cache_quant | disable_vision_mmproj | 加载侧重
+批量结构化处理（字幕翻译、JSON 提取、批量摘要） | 8192 | 1024 | q8_0 | true（推荐）或 false | 保留最大显存余量，拉满前缀 KV Cache 复用与 45~58 t/s 吞吐
+代码编写、Debug 与复杂逻辑推理 | 16384~32768 | 1024 | q8_0 | true（省显存保速） | 兼顾多文件上下文与 35~45 t/s 稳定生成速度
+超长文档精读与整库分析 | 32768~65536 | 512 | q8_0（64K 可降 q4_0） | true（必关） | 释放 858 MB 视觉显存并降批大小，防 Prefill 瞬间爆显存
+创意写作、角色扮演与润色 | 16384~32768 | 1024 | q8_0 | true | 支撑多轮长剧情记忆，保持稳定混合卸载比例
+多模态识图、截图排错与 OCR | 16384 | 1024 | q8_0 | false（必开） | 单张高清图占 1000~2500 tokens，上下文不宜低于 16384
+日常快问快答与轻量助手 | 8192~16384 | 1024 | q8_0 | 按需 | 优先低显存压力与低首字延迟
+</p>
+
+## 推理参数
+推理参数由客户端界面或业务脚本请求体（/v1/chat/completions）传入，同一加载实例下可按任务随时切换
+关键联动
+    思考开关与 max_tokens 必须成对调整
+        该模型原生仅支持二元思考开关，请求体传 reasoning_effort 为 none 即关闭，留空或不传即开启
+        受 Claude 4.7 Opus 蒸馏特性影响，开启思考后会倾向输出 1000~2500 tokens 的多步草拟与复盘
+        批量、定格式、轻推理任务一律传 none；凡开启思考，max_tokens 至少给 6144~8192，防止思考耗尽额度导致正文为空
+    采样温度对 MTP 命中率的影响
+        低温（0.1~0.4）处理翻译、代码、JSON 时输出高度可预测，MTP 草稿接受率可达 60%~70%，加速收益最高
+        高温（0.75 及以上）处理创意写作时接受率会降至 30%~40%，但配合混合推理通常仍为正收益
+    前缀缓存（KV Cache）利用技巧
+        批量脚本务必将规则与术语表固定在 System Prompt 中且全文保持一字不变，仅变动 User Prompt 内容，可使第二批起 Prompt 评估耗时从十余秒降至 1~2 秒
+<p th>
+应用场景 | reasoning_effort | temperature | top_p | max_tokens | 补充采样与请求策略
+批量结构化处理（字幕翻译、JSON 提取、批量摘要） | none（必关） | 0.2~0.3 | 0.85 | 4096 | 固定 System Prompt 吃满前缀缓存，关思考防截断，单批 20~25 条最稳
+代码编写、Debug 与复杂逻辑推理 | 开启（留空） | 0.15~0.25 | 0.9 | 8192 | 发挥 Claude 蒸馏思考链，低温保语法严谨，大额度防思考占满输出
+超长文档精读与整库分析 | 总结关、深析开 | 0.3 | 0.9 | 4096~8192 | 纯摘要传 none 提速，跨章节深度推理留空开思考并配 8192 额度
+创意写作、角色扮演与润色 | 构思开、正文关 | 0.7~0.85 | 0.95 | 4096 | 配合 min_p 0.05 防胡言乱语，适当加 presence_penalty 0.2 减复读
+多模态识图、截图排错与 OCR | 识图关、推理开 | 0.2 | 0.85 | 4096 | 纯文字提取传 none 直出，图表分析或界面排错留空开思考
+日常快问快答与轻量助手 | none（默认关） | 0.5~0.6 | 0.9 | 2048~4096 | 默认追求秒回，遇复杂问题临时移除 reasoning_effort 切开思考
+</p>
+
+# ComfyUI
+## 搭建
+硬件环境：Ryzen 9 9955HX3D 16 核 + 48 GB DDR5 + RTX 5070 Ti Laptop 12 GB
+### 下载解压ComfyUI_windows_portable_nvidia.7z
+### 下载合适的去审查量化文件放入ComfyUI对应目录
+    qwen-image-2.1-UC-Q8_0.gguf
+        D:\Protable\ComfyUI_windows_portable\ComfyUI\models\unet\
+            文件名中的 UC 代表 Uncensored，去除了安全检测器与内容拦截，不会出黑图；但其底层权重仍源自上游原版 Qwen/Qwen-Image-2.1，并非针对 NSFW 专门重训的微调底模
+                如果涉及原版 Qwen-Image-2.1 预训练阶段本身就被清洗掉、底模从未学过的极端或特定细分画面，单靠去审查的 Heretic 文本编码器无法让底模凭空画出没见过的结构，这类场景需要再外挂对应的专精 LoRA 才能补齐表现力
+    qwen_image_2.1_vae_bf16.safetensors
+        D:\Protable\ComfyUI_windows_portable\ComfyUI\models\vae\
+            做过权重消融（Abliterated）：通过 Heretic v1.3.0 移除了隐藏层中的拒绝方向，拒绝率从原版 100% 降至约 6% 且几乎不损理解能力（KL 散度仅 0.0314）；safetensors 格式同时完整保留了视觉理解能力
+    qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors
+        D:\Protable\ComfyUI_windows_portable\ComfyUI\models\text_encoders\
+            纯潜空间编解码器，本身不存在任何内容审查机制
+
+关于chrome下载huggingface大型资源对方中途报403导致流量吐血的问题, 改用它自家的hf并禁用xet, 外部python安装huggingface_hub 
+<code batch>
+python -m pip install -U huggingface_hub
+set HF_HUB_DISABLE_XET=1
+python -m huggingface_hub.cli.hf download craftingmod/Qwen3-VL-8B-Heretic-INT8 qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors --local-dir "D:\Protable\ComfyUI_windows_portable\ComfyUI\models\text_encoders"
+</code>
+set只对当前cmd窗口有效,关掉窗口就失效,下次下载要重新设置
+中途断了重新执行同一条命令即可,已下载的部分会续传,不用从头来
+huggingface现在的大文件基本都存在xet存储上。无论是浏览器还是hf工具,下载时拿到的都是一个带签名会过期的临时链接。网络慢下载时间长中途暂停或断线都会导致链接过期或签名失效从而触发403。Chrome不会重新申请新链接所以每次失败都白费流量
+hf工具遇到失败会重新请求新的下载地址再续传所以更稳
+禁用xet改走传统的LFS通道, xet的高并发下载在不稳定的线路上容易出错
+
+### git安装支持qwen-image-2.1的gguf节点
+    D:\Protable\ComfyUI_windows_portable\ComfyUI\custom_nodes目录下, 删除原ComfyUI-GGUF文件夹
+<code sh>
+git clone https://github.com/leejet/ComfyUI-GGUF
+</code>
+
+### cmd用便携包内自带的python补全依赖
+<code batch>
+D:\Protable\ComfyUI_windows_portable\python_embeded\python.exe -m pip install -r D:\Protable\ComfyUI_windows_portable\ComfyUI\custom_nodes\ComfyUI-GGUF\requirements.txt
+</code>
+
+### 基本设置
+运行D:\Protable\ComfyUI_windows_portable\run_nvidia_gpu.bat调出浏览器本地8188端口
+模板找Qwen-Image 2.1 Image Edit
+进入Image Edit (Qwen Image 2.1)图块子集,node搜索gguf找到Unet Loader (GGUF), 更改连线删除原图块, 搜索Load CLIP,类型qwen_image连线至Generate Text删除原图块
+回到Image Edit (Qwen Image 2.1)主图块, 改选unet_name等等标红位置
+存档为workflow_v0.json再进行后续调校, 位于D:\Protable\ComfyUI_windows_portable\ComfyUI\user\default\workflows, 每次有效改动后另存为v1、v2..,不要覆盖v0
+
+## 参数要点
+ComfyUI 的显存特征与跑 Qwen3.6-35B 完全不同, ComfyUI 采用分阶段驻留机制——先加载 9.35 GB 文本编码器算完条件并卸载回你充裕的 48 GB DDR5 内存，再把 7.6 GB 的 Q8_0 UNet 整块放进 12 GB 显存单独采样。因此 7.6 GB 主模型可以 100% 装进 5070 Ti 显存满速跑，真正决定 12 GB 显存是否爆内存、掉速或假死的，是前缀 KV 缓存、分辨率、参考图数量与 CFG。
+
+## 三套工作流联动出图流程
+    先用 v1 快速验证构图（workflow_v1_fast_edit_clean.json）
+        保持 cfg 为 1 且 negative_prompt 留空，套用 positive_prompt 模板高速抽卡，先拿到自然姿势与构图（速度为 v2 的两倍）
+    有瑕疵时切 v2 定点排雷（workflow_v2_detail_cfg2_clean.json）
+        锁定刚才的 seed，复制对应故障场景的排雷词填入 negative_prompt，并在开头补上要彻底消除的具体旧元素名称
+        例如狗换猫后边缘残留狗耳或手部别扭，可填：小狗特征，狗耳，狗毛残留，畸形手指，多指少指，手指粘连
+    无瑕疵直接切 v3 出 2K 终稿（workflow_v3_final_2k_clean.json）
+        保持 cfg 为 1、清空 negative_prompt，沿用同一 seed 渲染最终 2K 成品
+
+### 编码特性与字段职责
+    底层文本编码器为 Qwen3-VL-8B，擅长理解清晰无歧义的自然语言指令，不适合堆砌早期 SD 标签词
+    positive_prompt（正向指令）：全程生效（v1、v2、v3 均生效），用于定义修改动作、目标对象、联动调整与保留范围
+    negative_prompt（负向约束）：仅在 cfg 大于 1（即 v2 工作流）时生效；cfg 为 1（v1、v3）时采样器直接跳过负向通道，留空即可提速翻倍
+
+### positive_prompt 通用结构与场景模板
+万能骨架
+    明确修改动作（具体描述新对象外观）+ 关联部位自然联动（姿势、光影、遮挡补全）+ 统括式保留声明（锁定其余不变）
+分场景直接套用模板（替换【】内具体内容）
+<p th>
+编辑场景 | positive_prompt 模板
+局部替换物体 | 将图中【原物体及位置】替换为【新物体的具体品种、颜色、材质与状态】，【手臂/手指/接触面】随新物体的体积自然调整承托姿势与接触阴影，保持人物面部、服装、光线与背景其余一切与原图完全一致。
+人物换装与改配饰 | 将图中人物身上穿着的【原衣物】更换为【新款式的颜色、剪裁、面料与细节】，衣物褶皱自然贴合当前体态并匹配环境光影，保持人物面部特征、发型、身材比例与背景完全不变。
+局部移除与遮挡补全 | 移除图中【指定位置的多余物体或人物】，根据周围环境纹理自然补全被遮挡的【地面/墙面/衣物】细节并保持透视连贯，其余画面内容与整体色调与原图完全一致。
+更换背景与重打光 | 将图中人物置于【新场景的具体环境、时间段与光线方向】中，人物边缘轮廓光与地面投影自然融入新环境光源，保持人物面部、姿态与衣着与原图完全一致。
+多图换装与素材迁移 | 以 &lt;image1> 为底图画布，将 &lt;image1> 中人物原本的【上衣/道具】替换为 &lt;image2> 中的【目标物品】，精准还原 &lt;image2> 的图案、材质与版型，保持 &lt;image1> 的人物面部、动作、光照与背景完全不变。
+多图人物合影与入镜 | 让 &lt;image1> 中的人物与 &lt;image2> 中的人物共同出现在【具体场景、站位与互动姿态】中，分别严格保留两张参考图各自的面部身份、发型与服装，统一整张画面的光线方向、景深与色彩质感。
+修改画面文字与排版 | 将图中【招牌/海报/包装】上的原有文字替换为 "精确的目标文字" ，严格沿用原图原有的字体风格、排版位置、材质反光与透视角度，保持画面其他区域完全不变。
+涂抹区域定向编辑 | 将图中【红色】涂抹覆盖区域内的【原元素】修改为【具体新内容与颜色】，彻底消除涂抹色块并使边缘光影自然过渡，保持未涂抹区域与原图完全一致。
+整体画风转换 | 将整张图片转换为【目标媒介风格与质感，如胶片写实摄影、赛璐璐动画或厚涂油画】，重塑笔触、光影与色彩氛围，严格保留原图的人物构图、动作表情与主体辨识度。
+</p>
+
+#### 正向提示词编写约束
+单图不加标签，多图必用图像标记
+    单图输入直接写“图中”或“原图”
+    输入 2 张及以上参考图时，必须使用 &lt;image1>、&lt;image2> 逐一指明底图与素材图，不要写“图1”或“第一张图”
+保留区域只用统括句
+    用一句“保持人物面部与背景完全不变”锁定非目标区域
+    切忌把不想改的衣服或背景重新细描一遍，描述越细越容易触发模型重绘导致漂移
+画面文字用英文双引号包裹
+    仅需要直接画进图像里的文字放入 "" 中，普通描述语不加引号
+    不要在提示词中写 2K、16:9 等尺寸或比例字样，分辨率由节点参数控制
+优先使用肯定句
+    写“保持原图色调一致”，避免写“不要改变颜色”等否定句式
+
+#### cfg 为 2 时的 negative_prompt 排雷词表
+使用前提与克制原则
+    仅在切换至 workflow_v2_detail_cfg2_clean.json（cfg 设为 2）时生效
+    不要将多组词混合大段粘贴，每次只选 1 组最对症的短语（3 至 6 个），词过多会导致画面僵硬与边缘过锐
+<p th>
+故障场景 | 推荐 negative_prompt（直接复制） | 适用症状
+手部与肢体交互 | 畸形手指，多指少指，手指粘连，扭曲手腕，多余肢体，穿模抓握 | 抱宠物、握道具、改手臂动作时手部崩坏
+物体替换防残留 | 原物体残留，旧轮廓重影，物种特征混合，悬浮未接触，贴图感边缘 | 替换后残留旧物体局部特征，或新物体像硬贴上去
+写实摄影防发假 | 塑料皮肤，过度磨皮，高饱和油腻感，过锐化边缘，蜡像脸，HDR 失真 | cfg 为 2 引发的皮肤发假、边缘发硬或曝光失真
+人物面部防走样 | 面部漂移，五官变形，不对称瞳孔，斗鸡眼，僵硬表情，脸部模糊 | 改局部或换装时连带把人物原貌改偏
+文字与海报排版 | 错别字，乱码字符，扭曲笔画，重影文字，多余水印，文字边缘锯齿 | 招牌、标题、标语出现笔画粘连或错乱
+多图融合与换装 | 光影割裂，色温不一致，抠图白边，比例失调，衣物穿模，多余配饰 | &lt;image2> 迁入 &lt;image1> 后色调不融洽或边缘生硬
+移除物体与背景补全 | 脏乱噪点，莫名多余杂物，涂抹色块残留，局部过曝，死黑阴影，纹理断层 | 去物体后补全区域发脏，或涂抹编辑留下一圈色边
+二次元与插画风 | 杂乱断线，溢色脏笔触，3D 塑料渲染感，写实皮肤纹理，构图崩坏 | 转插画或动画风时线条糊掉或混入违和的写实质感
+</p>
+
+## 场景策略
+
+协同工具链基线
+    LM Studio（Qwen3.6-35B 视觉与扩写）+ ComfyUI（Qwen-Image 2.1 纯净工作流 v1/v2/v3）+ ffmpeg（视频抽帧与动图合成）
+    12 GB 显存下严格遵守显存互斥，切换工具前先卸载或释放上一环节显存
+
+### 参考单图与文字出单图（图生图与局部编辑）
+
+节点与参数
+    用 v1（resolution 1024、cfg 1、steps 25）快速抽构图，有瑕疵切 v2（cfg 2）补负向词，满意后锁 seed 切 v3（resolution 2048）出终稿
+    保持 custom_size 为 false，自动沿用原图宽高比
+
+提示词策略
+    单图不写 &lt;image1> 标记，直接用肯定句按“具体改动 + 姿势与光影联动 + 统括式保留句”编写
+    不想改的区域切忌细描，避免模型误判为重画指令导致人脸或背景漂移
+
+局部硬改技巧
+    改动范围小且难以文字界定时，右键 LoadImage 打开 Mask Editor，用 Paint Pen 直接涂色标区
+    提示词中按涂抹颜色指代目标区域，并明确要求消除涂抹色块与自然过渡
+
+### 参考多图与文字出单图（换装、合影与材质迁移）
+
+节点与参数
+    在现有 v1/v2/v3 主卡片新增 LoadImage，依次接入 image_2 至 image_10
+    12 GB 显存下务必保持 cache_device 为 cpu、dtype 为 int8，优先控制在 2 至 3 张参考图且 resolution 为 1024，防止前缀 Token 暴涨拖慢采样或 OOM
+
+提示词策略
+    必须使用 &lt;image1>、&lt;image2> 标记并明确分工，如指定 &lt;image1> 为底图画布、&lt;image2> 仅提供服装或人物身份
+    涉及人物面部保真时直接指向对应 &lt;imageN>，不要用文字重复描述五官
+
+光影统一
+    多图拼合易出现抠图感，正向词末尾补充“统一整张画面的光线方向、色温与阴影质感”
+    若仍有白边或色差，切 v2 并搭配多图融合排雷词
+
+### 视频抽帧领悟信息出单图或动图（跨工具链接力）
+
+ffmpeg 抽帧
+    按关键帧或等间隔抽取 4 至 6 张画面
+    动作连续性强时可拼成 2x2 或 3x2 网格图喂给大模型，节省上下文且便于判断时间顺序
+
+LM Studio 视觉领悟
+    运行 load_model.bat vision 加载带视觉的 Qwen3.6-35B
+    输入抽帧图总结主体外貌、动作趋势、机位与光影，直接输出适配 Qwen-Image 2.1 的编辑提示词
+
+显存交接
+    执行卸载清空 LM Studio 占用的大模型显存后再切回 ComfyUI
+
+出图分支
+    出单图
+        挑选 1 至 3 张最清晰抽帧接入 image_1 至 image_3，填入刚生成的提示词，按单图或多图流程跑 v1 至 v3
+    出动图
+        Qwen-Image 2.1 为静态图模型，轻量循环动图或定格风格 GIF 可固定 &lt;image1> 锚定角色连续生成 4 至 8 张递进关键帧（或单次生成多格分镜图再切分），用 ffmpeg 合成 GIF 或 WebP
+        电影级丝滑动态则将编辑好的单图作为首帧，交给 12 GB 显存可用的专用图生视频模型（如 Wan2.1/2.2 或 LTX-Video GGUF 节点）生成视频后再转 GIF
+
+### 单凭文字出单图（纯文生图）
+
+节点复用
+    复制一份 workflow_v1_fast_edit_clean.json，断开 LoadImage 到 image_1 的连线
+    将 LoadImage 与 ImageCompare 右键设为 Bypass 防止空图报错
+    主卡片将 custom_size 设为 true，直接指定 width 与 height（须为 32 的倍数，如 1024x1024、896x1152、1344x768）
+
+参数取舍
+    日常直接用 cfg 1、steps 25 至 30
+    需渲染大段中英文排版或压制特定画风时，切 cfg 1.5 至 2 并配简短 negative_prompt
+    同样遵循先 1K 抽构图、锁 seed 再拉高宽或转 v3 重绘细节的节奏
+
+提示词策略
+    纯文生图无底图锚定，写法与改图相反，必须主动补全“主体外观 + 动作姿态 + 场景构图 + 光线镜头 + 媒介质感”五要素
+    词穷时可先在 LM Studio 用 Qwen3.6-35B 扩写为连贯中文描述，卸载后再贴入 ComfyUI 出图
+
+## 外挂LoRA
+LoRA（Low-Rank Adaptation，低秩适配）是外挂在主模型上的轻量化权重补丁, 本质是将底模分布向特定方向拉偏，通过极小矩阵记录微调差值，推理时动态叠加到主模型，支持即插即用与权重强度调节，多 LoRA 叠挂或强度过高（如超过 1.0）时，会削弱底模的原生能力, 加速类 LoRA 往往伴随轻微的极细纹理或画面多样性损失，建议抽卡阶段开加速、出终稿时关闭加速或压低权重
+
+在子图内预埋单个 LoraLoaderModelOnly 节点（位于 UnetLoaderGGUF 之后、QwenImage21Cache 之前），将 lora_name 与 strength_model 两个输入口透出至外层主卡片
+日常不用 LoRA 时直接将 strength_model 设为 0，即可无损直通原底模，无需为此另存多套工作流
+### 应用场景
+<p th>
+应用类型 | 核心作用 | 实用举例
+采样加速（蒸馏 LoRA） | 压缩去噪步数，成倍提速 | 挂载 Lightning 或 Turbo 类 LoRA，将 25 至 30 步压缩至 4 至 8 步，适合快速抽卡试构图
+补齐底模缺失概念 | 补充底模预训练未覆盖或被清洗掉的内容 | 特定成人向与解剖细节、小众服饰、特殊动作、复杂材质
+锁定特定画风与质感 | 改变整体渲染媒介与色彩倾向 | 特定胶片色调、赛璐璐二次元、厚涂油画、像素风、去 AI 塑料感写实皮肤增强
+固定角色或物体 | 不传参考图即可靠关键词稳定复现主体 | 固定虚拟人物面部、特定 IP 角色或固定款式商品道具
+局部结构与构图微调 | 专项提升高频翻车细节 | 强化手部结构、光影对比、景深镜头感或排版文字清晰度
+</p>
+### 外挂条件
+底层架构与版本严格匹配
+    LoRA 的层名与维度与底模绑定，必须下载明确标注适配 Qwen-Image 2.1 的版本
+    SD1.5、SDXL、Flux 及其他版本 Qwen-Image 的 LoRA 均不可混用，强行加载会触发 key not loaded 无效、报错或出花屏
+放入指定模型目录
+    将 safetensors 格式文件放入 D:\Protable\ComfyUI_windows_portable\ComfyUI\models\loras\
+    支持自建子文件夹分类，重启 ComfyUI 或按 R 刷新节点列表即可识别
+正确串接加载节点与位置
+    现代图像模型 LoRA 绝大多数仅微调扩散主干，不改动文本编码器
+    双击进入子图，在 UnetLoaderGGUF（节点 503）与 QwenImage21Cache（节点 469）之间串入内置节点 LoraLoaderModelOnly
+    必须置于 Cache 节点之前，确保缓存接管的是已打补丁的模型；仅当作者说明同时微调文本编码器时，才改用带 CLIP 接口的 LoraLoader
+配齐触发词与控制权重强度
+    部分角色或概念 LoRA 需在 positive_prompt 中写入作者指定的触发词（Trigger Words）才能激活
+    权重强度（strength_model）通常从 0.6 至 0.8 起步测试；同时串联多个 LoRA 时须压低各自强度，防止权重打架导致过曝或崩坏
+
+D:\Protable\ComfyUI_windows_portable\ComfyUI\models\loras\
+    chatrlabs-omni-lora-v0.1-bf16.safetensors
+        全姿态增强
+    NSFW-Qwen-Lora.safetensors
+        成人向概念补全
+    qwen-image-2.1-fix-1.0-comfy.safetensors
+        画质与细节修复
+    qwen_image_2.1_turbo_lora_fro_153mb_bf16.safetensors
+        精简版 8 步 Turbo LoRA
+    Qwen-Image-2.1-Natural-Exposure-LoRA-4000.safetensors
+        曝光修正
 </pre>
  </body>
 </html>

@@ -86,10 +86,78 @@
 - **HTML 笔记**：
   - 「常规」页点 `新建页面` 写入 `<span id="anchor">时间戳-分类</span>` 并打开 VS Code。
   - 本地正文页左上角点 `edit` 进入监听态（绿色 `edit ●`）：更新 `#anchor` 并唤起 VS Code，后续 `Ctrl+S` 自动原位重载；右击 `edit ●` 停止，双击右上角标题手动重载。
-  - `<pre>` 内直接写纯文本：行首 `# ` 转标题入目录；4/8/12/16 空格缩进自动块级着色；图片名（默认查 `gallery/img/`）与 `http(s)://` 自动转 `<img>` / `<a>`；其余 `<` `>` `&` 自动转义。`<p>` 内用 `|` 分列成表格，`<code 语言>` 触发 Prism 高亮。
+  - `<pre>` 内直接写纯文本：行首 `# ` 转标题入目录；4/8/12/16 空格缩进自动块级着色；图片名（默认查 `gallery/img/`）与 `http(s)://` 自动转 `<img>` / `<a>`；其余 `<` `>` `&` 自动转义。`<p>` / `<p th>` 内用 `|` 分列成表格（`<p th>` 首行渲染为表头，自动过滤空行、补齐缺列并解析表内 `http(s)://` 链接），`<code 语言>` 触发 Prism 高亮。
   - 文件名约定：`_xxx.html` 为超大页（正文不入切片/缓存，页内与标题可搜）；`__xxx.html` 为私有页（须被 `.gitignore` 忽略，仅进本地 `shadow_data`）；`gallery/` 下 `pano_*` 为全景图。
 - **双语对照页**：本地编辑草稿自动暂存 `AlignDrafts`，点「固化」剥离运行期 DOM 后原子写回原文件；线上自动去除可编辑状态。
 - **书签维护**：本地书签页支持拖入外链、跨区移动与拖至 `del` 删除（原子写盘）。
+
+### HTML 笔记书写与解析规范
+
+所有笔记正文限定于唯一一个 `<pre>...</pre>` 标签内，由 `content.js` + Wasm `format_markdown` 联合解析。
+
+| 语法项 | 书写规则 | 解析边界与注意事项 |
+| :--- | :--- | :--- |
+| 换行与分段 | 原生换行与空行 | 禁用 `<br>`；严禁使用 `<p>` 写普通段落；不支持 `**加粗**`、`*斜体*`、`` `反引号` ``、`- ` 列表、`> ` 引用、`[字](链)` 等标准 Markdown 修饰 |
+| 标题 | 行首顶格 `# ` 至 `###### ` | 自动提取进右侧 `#toc` 目录并生成层级编号（`data-number`），标题内无需手写序号 |
+| 块级缩进着色 | 行首 4 的倍数半角空格 | 仅识别半角空格（禁 Tab）；支持 0 / 4 / 8 / 12 / 16 共 5 档（超过 16 空格仍归入 16 空格档）；`content.css` 统筹 `h1–h6`、`.lv0` 与 `.lv4–.lv16` 的 3 套整体风格 + 原版对照（表格色固定不变），由 `src/js/content.js` 顶部 `CONTENT_THEME` / `H_STYLE` / `LV0_STYLE` / `LV_WIDTH` 切换 |
+| 裸链接 | 直接写 `http://` 或 `https://` | 正则截断于空白/引号/尖括号；URL 两侧（尤其是右侧）必须留空格或换行，避免吞入中文、句号或右括号 |
+| 图片防误触 | 裸写 `*.jpg/jpeg/png/webp/gif` | 非 `<code>` 区域内命中后缀会自动渲染为 `<img>`（默认查 `../gallery/img/`）；纯文本提及文件名勿裸写完整后缀 |
+| 代码块 | 顶格 `<code 语言>` … `</code>` | 开闭标签各占一行；语言取唯一无值裸属性（全小写 Prism 标识，C++/C#/F# 写 `cpp`/`csharp`/`fsharp`，纯文本写 `text`，省略会回退为 `java`）；内部所有 `<` 必须转义为 `&lt;` |
+| 表格 | 顶格 `<p>` 或 `<p th>` … `</p>` | 开闭标签各占一行，行内用 `|` 分列（自动去空白、滤空行、按最大列数补齐缺列）；`<p th>` 将首行渲染为 `<th>` 表头，`<p>` 为无表头键值表；单元格支持自动解析 `http(s)://` 裸链接，不可换行或嵌套 HTML；禁用首尾 `|` 与 `---` 分隔线 |
+| HTML 字符安全 | 正文出现 `<tag>` / 泛型 / 占位符 | 浏览器先于 JS 解析 HTML，尖括号起始的 `<` 须写 `&lt;` 或改用自然语言，避免被吞掉 |
+
+- **AI 协作摘抄 Prompt（完整版）**：
+
+```text
+请将指定内容（或上一轮回答的核心要点）整理为可直接粘贴进我个人 HTML 笔记 `<pre>...</pre>` 内部的正文片段，严格遵守以下书写与渲染规范：
+
+【输出外壳】
+- 仅输出放入 `<pre>` 内部的正文内容，禁止包含 `<!doctype>`、`<html>`、`<body>`、`<pre>` 等外层标签。
+- 将最终结果整体包裹在一个 Markdown 代码块（```text ... ```）中输出，保证行首空格与 `&lt;` 转义不被聊天界面吞掉，便于一键复制。
+
+【严禁使用的语法】
+- 禁止使用任何标准 Markdown 修饰语法：不要出现 `**加粗**`、`*斜体*`、`~~删除线~~`、`` `行内代码` ``、`- ` / `* ` 无序列表符、`> ` 引用、`---` 分割线、`[文字](URL)` 超链接、```` ``` ```` 代码围栏。
+- 禁止使用 `<br>` 换行（直接使用原生换行和空行分段）。
+- 禁止使用 `<p>` 写普通段落（`<p>` 在本系统中专用于渲染表格）。
+
+【标题与自动目录】
+- 标题：行首顶格用 1~6 个 `#` 加一个半角空格表示 H1~H6（如 `# 主标题`、`## 子标题`），不要超过 5 级为佳。
+- 不要在标题中手写 `1.`、`1.1` 等章节编号，页面目录和标题上标会自动生成层级编号。
+
+【层级缩进与排版】
+- 用「行首 4 的倍数个半角空格」表达归属层级，严禁使用 Tab 或全角空格，行首不要加 `-`、`*`、`•`。
+- 有效层级最多 5 档（0 / 4 / 8 / 12 / 16 空格，最高上限 16 空格）。
+- 高密度提炼，去掉寒暄、过渡句和废话；上一级行点出主题，下一级缩进 4 空格展开要点。
+
+【链接与图片防误触】
+- 链接直接写 `http://` 或 `https://` 开头的完整裸 URL，两侧（尤其是右侧）必须用空格或换行隔开，绝不能紧贴中文、标点或括号。
+- 非 `<code>` 区域内，裸写 `.jpg/.jpeg/.png/.webp/.gif` 结尾的字符串会被转为 `<img>`；仅提及文件名时请勿裸写完整后缀。
+
+【代码块】
+- 顶格使用 `<code 语言>` 和 `</code>` 包裹，开闭标签各占一行。
+- 语言使用全小写 Prism 规范裸属性（如 `sh`、`bash`、`batch`、`powershell`、`py`、`js`、`ts`、`c`、`cpp`、`csharp`、`java`、`go`、`rust`、`sql`、`html`、`css`、`json`、`yaml`、`toml`、`ini`、`nginx`、`docker`、`log`；纯文本/输出/伪代码写 `text`），严禁省略语言属性。
+- 代码区内部所有 `<` 必须转义为 `&lt;`。
+
+【表格】
+- 顶格使用 `<p>`（无表头键值表）或 `<p th>`（首行作表头）与 `</p>` 包裹，开闭标签各占一行。
+- 每行代表一行数据，列间用 `|` 分隔；严禁在行首和行尾加 `|`，严禁添加 `|---|---|` 分隔线。
+- 单元格内支持 `http(s)://` 裸链接（两侧留空格），不可换行、不可含 `|`、不可嵌套 HTML 标签。
+
+【正文 HTML 标签安全】
+- 正文中形如 `<tag>`、`List<T>`、`<占位符>` 的尖括号内容，请将 `<` 转义为 `&lt;` 或改用中文引号表述。
+```
+
+- **已配置全局规范时的场景短口令**：
+
+| 场景 | 极短触发口令 |
+| :--- | :--- |
+| 常规摘抄 | 按我的 HTML 笔记规范整理上一轮回答 |
+| 多轮压缩 | 按我的 HTML 笔记规范合并整理本轮全部讨论，去重去试错 |
+| 纯原理树 | 按我的 HTML 笔记规范把上述原理拆成多级缩进树，不要写大段散文 |
+| 实操归档 | 按我的 HTML 笔记规范整理成实操步骤和命令清单 |
+| 对比表格 | 按我的 HTML 笔记规范做一份对比表加结论 |
+| 踩坑复盘 | 按我的 HTML 笔记规范按现象、根因、解法、避坑整理刚才的报错 |
+| 追加小节 | 按我的 HTML 笔记规范整理成从 ## 开始的追加小节，不要 # 标题 |
 
 ## 2.3 构建与发布
 
@@ -343,7 +411,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
   - `index.html`（`PARAM-BEGIN..END` 之间除外）、`sw.js`（版本号与仿真端口由 `gen` 原地更新）、`README.md`、`LICENSE`、`THIRD_PARTY_LICENSES.md`、`.gitignore`、`_build/swamp.toml`；
   - `_build/swamp-server/{Cargo.toml, Cargo.lock, build.bat, .cargo/config.toml, src/**}`；
   - `html/*.html`；
-  - `src/js/*.js`（27 个源码文件，含 `pano.js`，不含 `core-list.js`、`synonyms.js`、`pinyinData.js`）、`src/css/*.css`（10 个，含 `font.css`）；
+  - `src/js/*.js`（28 个源码文件，含 `pano.js`、`md-viewer.js`，不含 `core-list.js`、`synonyms.js`、`pinyinData.js`）、`src/css/*.css`（11 个，含 `font.css`、`md-viewer.css`）；
   - `src/tpl/*.html`（9 个）。
 - **产物区（禁止手改）**：`src/js/core-list.js`、`src/js/synonyms.js`、`src/js/data/*`、`src/wasm/*`、`src/discussion_id_mapper.json`、`gallery/img/idle-list.txt`（另含预置词典 `src/js/pinyinData.js`）。
 - **私有与临时区（`.gitignore` 忽略，禁止修改或打包）**：
@@ -408,7 +476,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 ## 3.3 给 AI：架构规格
 
-> **基线快照**：单 Crate 双目标 Rust 工程 `_build/swamp-server`（`v1.0.2`，MIT，26 个 `src/**/*.rs`，含 `src/gui/{win_helpers,layout,treeview,commands}.rs`，无 `rayon`，三方依赖见 `THIRD_PARTY_LICENSES.md`）+ 纯静态前端（9 个 `src/tpl/*.html`、根目录 `sw.js` + 27 个 `src/js/*.js`、10 个 `src/css/*.css`，零外部工具脚本 CDN，全站零 `script-src 'unsafe-inline'`）+ 16 个 Wasm 导出 + 103 项 `--selftest`。
+> **基线快照**：单 Crate 双目标 Rust 工程 `_build/swamp-server`（`v1.0.2`，MIT，26 个 `src/**/*.rs`，含 `src/gui/{win_helpers,layout,treeview,commands}.rs`，无 `rayon`，三方依赖见 `THIRD_PARTY_LICENSES.md`）+ 纯静态前端（9 个 `src/tpl/*.html`、根目录 `sw.js` + 28 个 `src/js/*.js`、11 个 `src/css/*.css`，零外部工具脚本 CDN，全站零 `script-src 'unsafe-inline'`）+ 16 个 Wasm 导出 + 103 项 `--selftest`。
 >
 > **阅读顺序**：先读 3.2 确认边界 → 查 3.3.3 路由表定位源码与改后动作 → 动手前对照 3.1.3 耦合表与 3.3.7 契约；文档与源码冲突时以源码为准并在同轮同步修订。
 
@@ -458,6 +526,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 | 侧边栏目录、已读标记、右键菜单 | `src/js/side.js`、`src/css/side.css`、`src/tpl/side.html`、`src/js/deferred-features.js` | `buildCatalogFromLiteData` 重建 DOM 后须重调 `attachMarkButtonsToDOM` | `gen` |
 | 离线缓存、防撕裂、热更新与自愈 | `sw.js`、`src/js/{index,snapshot,site-core}.js` | 新增离线静态资源须命中 `swamp.toml` `precache.include`；核心资源纳入 `CRITICAL_URLS`；大包解包逐项核 CRC32 | `gen` |
 | 本地编辑热重载、书签拖拽、摘抄、评论 | `src/api_ops.rs`（`post_edit`、`get_watch_html`）、`src/js/{bookmark,excerpts,comments}.js` | `#anchor` 与 `#end_flag` 为硬锚点契约；壁纸控制区用 `.wp-controls` | 改 Rust：`exe`；改 JS：`gen` |
+| 通用 Markdown 渲染浮窗 | `src/js/md-viewer.js`、`src/css/md-viewer.css`、`src/tpl/bookmark.html`、`src/js/bookmark.js` | `a[data-md-src]` 左单击发 `OPEN_MD_POPUP`、中击跳转线上 | `gen` |
 | 触屏虚拟触控板 | `src/js/touchpad.js`、`src/css/{index,touchpad}.css` | 依赖 `index.html` / `txn_parser.html` 的 `width=1024` 与各 iframe 顶部 `VirtualCursor.attach(window)`；顶层与 iframe 共用 `tpDispatchSyntheticOp` | `gen` |
 | 全量构建、模板渲染、隐私隔离检查 | `src/builder/{mod,generator,html_utils}.rs` | 新增公网产物须纳入 `assert_no_private_leak` 与 `verify_public_outputs_clean`；`index.html` 注入 `<script type="application/json" id="site-param">` | `exe` + `gen` |
 | 控制台 GUI、打包回填、Git 推送、街景、Tasks | `src/{gui,main,config,security,static_fs}.rs`、`src/gui/{win_helpers,layout,treeview,commands}.rs`、`src/services/{pack_apply,git_push,tasks,street_view,watcher,log_bus}.rs` | 新增 API 或安全规则须同步补充 `security.rs` 自检 | `exe` |
@@ -506,7 +575,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
   - 目录/导航：`REQUEST_CATALOG` / `RENDER_CATALOG`、`#{html,gallery,video,audio,ebook} a`、`SYNC_CURRENT`、`show_current`、`update_bookmark_menu`、`mask`、`adj_side_width`。
   - 视图/播放：`image`/`video`/`pdf`/`epub`/`txt`/`audio`、`play_fav_list`/`PLAY_PRESET_AUDIO`/`UPDATE_FAV_LIST`、`lightbox`、`reload_bookmark`。
   - 检索/高亮：`quick_search`、`CLEAR_SEARCH`、`DESTROY_HIGHLIGHT`、`REFRESH_HIGHLIGHT`、`LOCAL_SEARCH_{COUNT,RESULT,SNIPPETS,SNIPPETS_RESULT}`、`SEARCH_CACHE_CLEARED`。
-  - 外围/系统：`load_comments`/`sh_comments`/`cm_count`/`COMMENT_COUNTS`、`OPEN_EXCERPTS_NOTEBOOK`/`SAVE_EXCERPT`、`show_changelog`、`{SHOW,CLOSE}_GLOBAL_BOOKMARKS`、`show_update_banner` → `execute_update`、`SIM_POINTER`。
+  - 外围/系统：`load_comments`/`sh_comments`/`cm_count`/`COMMENT_COUNTS`、`OPEN_EXCERPTS_NOTEBOOK`/`SAVE_EXCERPT`、`OPEN_MD_POPUP`、`show_changelog`、`{SHOW,CLOSE}_GLOBAL_BOOKMARKS`、`show_update_banner` → `execute_update`、`SIM_POINTER`。
 - **`swamp_auth_sync`**：同源端口隔离的每会话 `clientKey` 同步（`CLIENT_KEY` / `REQUEST_CLIENT_KEY`），供独立标签页获取 `X-Swamp-Client`。
 - **`swamp_bookdb_sync`**：同步 `BookDB v2` 内存热缓存（`memSearchLRU`）跨标签页失效。
 - **`window.top` 直连句柄**：`SiteCore`、`sharedWasm`、`ensureSharedWasm`、`__DOC_SEARCH_BRIDGE__`（别名 `__TXT_SEARCH_BRIDGE__`）、`VirtualCursor`、`callLocalApi`、`pinyinData`、`commentCounts`、`lite_data`、`sim_port`、`parseAdsQuery`、`buildAdsPositiveTerms`、`buildTermSpecs`、`hasTermSpecs`、`ensureTermSpecs`、`takeSnapshot`、`_isBombing`。

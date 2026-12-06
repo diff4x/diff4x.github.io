@@ -28,6 +28,17 @@ let _confettiFire = null;
 
 // --- What's new 更新日志与评论动态 ---
 
+function resolveOnlineMdUrl(src) {
+    const gp = String(store.github_page || '').trim().toLowerCase();
+    const m = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.github\.io$/.exec(gp);
+    if (!m || m[1] === 'example' || m[1] === 'username') return '';
+    const repoUrl = `https://github.com/${m[1]}/${gp}`;
+    const clean = String(src || '').replace(/^\/+/, '');
+    if (!clean || clean.toLowerCase() === 'readme.md') return repoUrl;
+    const encoded = clean.split('/').map(seg => encodeURIComponent(seg)).join('/');
+    return `${repoUrl}/blob/main/${encoded}`;
+}
+
 function formatLogTime(ts) {
     const d = new Date(ts);
     return `[${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}]`;
@@ -236,22 +247,54 @@ export async function showChangelog(ctx, opts = {}) {
 
         content.addEventListener('click', (e) => {
             const link = e.target.closest('.log-link');
-            if (link) {
-                const path = link.dataset.path;
-                const bucket = link.dataset.bucket;
+            if (!link) return;
+            const path = link.dataset.path;
+            const bucket = link.dataset.bucket;
 
-                let typeSelector = '';
-
-                if (bucket === 'html') typeSelector = '#html a';
-                else if (bucket === 'gallery') typeSelector = '#gallery a';
-                else if (bucket === 'video') typeSelector = '#video a';
-                else if (bucket === 'audio') typeSelector = '#audio a';
-                else if (bucket === 'ebook') typeSelector = '#ebook a';
-
-                if (typeSelector) {
-                    ctx.emitEvent(typeSelector, path, 'side');
-                    ctx.emitEvent('show_current', null, 'side');
+            if (bucket === 'md') {
+                const src = path.startsWith('/') ? path : ('/' + path);
+                const onlineUrl = resolveOnlineMdUrl(src);
+                if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                    if (onlineUrl) window.open(onlineUrl, '_blank', 'noopener,noreferrer');
+                    return;
                 }
+                const fileName = src.split('/').pop() || 'Markdown';
+                import('./md-viewer.js').then(m => m.openMdPopup({
+                    src,
+                    title: fileName,
+                    onlineUrl
+                }));
+                return;
+            }
+
+            let typeSelector = '';
+
+            if (bucket === 'html') typeSelector = '#html a';
+            else if (bucket === 'gallery') typeSelector = '#gallery a';
+            else if (bucket === 'video') typeSelector = '#video a';
+            else if (bucket === 'audio') typeSelector = '#audio a';
+            else if (bucket === 'ebook') typeSelector = '#ebook a';
+
+            if (typeSelector) {
+                ctx.emitEvent(typeSelector, path, 'side');
+                ctx.emitEvent('show_current', null, 'side');
+            }
+        });
+
+        content.addEventListener('mousedown', (e) => {
+            if (e.button === 1 && e.target.closest('.log-link[data-bucket="md"]')) {
+                e.preventDefault();
+            }
+        });
+
+        content.addEventListener('auxclick', (e) => {
+            if (e.button !== 1) return;
+            const link = e.target.closest('.log-link[data-bucket="md"]');
+            if (!link) return;
+            const onlineUrl = resolveOnlineMdUrl(link.dataset.path || '');
+            if (onlineUrl) {
+                e.preventDefault();
+                window.open(onlineUrl, '_blank', 'noopener,noreferrer');
             }
         });
 
@@ -275,6 +318,9 @@ export async function showChangelog(ctx, opts = {}) {
 }
 
 async function buildFilesHtml(ctx) {
+    if (store.online_flag === "0" && typeof window.checkReadmeUpdate === 'function') {
+        try { await window.checkReadmeUpdate(); } catch (_) { }
+    }
     const logs = await ctx.dbProxy.getLogs();
     if (logs.length === 0) {
         return '<div style="color: gray;">暂无记录</div>';
@@ -340,6 +386,25 @@ async function buildFilesHtml(ctx) {
                 }
             } else if (lockIcon) {
                 msgHtml = safeLogMsg.replace(safeFullMatch, () => lockIcon + safeFullMatch);
+            }
+        } else {
+            const mdMatch = log.msg.match(/[:：]\s*(\/?[^"'<>]+?\.md)(?:\?[^\s]*)?$/i);
+            if (mdMatch) {
+                const rawDisplay = mdMatch[1].trim();
+                const safeDisplay = escapeHtml(rawDisplay);
+                const cleanPath = '/' + rawDisplay.replace(/^\/+/, '');
+                const dedupKey = 'md:' + cleanPath.toLowerCase();
+
+                if (!seenPaths.has(dedupKey)) {
+                    seenPaths.add(dedupKey);
+                    if (isAddOrUpdate) {
+                        const linkHtml = `<span class="log-link" data-path="${escapeHtml(cleanPath)}" data-bucket="md" style="cursor: pointer; text-decoration: underline; font-weight: bold;" title="点击弹窗阅读 Markdown（中击跳转线上）">${safeDisplay}</span>`;
+                        const pos = safeLogMsg.lastIndexOf(safeDisplay);
+                        if (pos !== -1) {
+                            msgHtml = safeLogMsg.slice(0, pos) + linkHtml + safeLogMsg.slice(pos + safeDisplay.length);
+                        }
+                    }
+                }
             }
         }
         html += `<div style="color: ${textColor}; margin-bottom: 2px;">${dateStr} ${msgHtml}</div>`;
@@ -1192,4 +1257,3 @@ export function initIdleUtilities(ctx = {}) {
     }
     window.alertTimer = schedule(lsAlert, 60000);
 }
-

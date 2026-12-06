@@ -548,6 +548,35 @@ function createCalendar(container = document.body) {
 }
 
 
+// --- Markdown 浮窗链接拦截（左单击弹窗，中击跳转线上） ---
+
+function setupMdPopupLinks() {
+    document.addEventListener('click', (e) => {
+        const a = e.target && e.target.closest ? e.target.closest('a[data-md-src]') : null;
+        if (!a) return;
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        const src = (a.dataset.mdSrc || '').trim();
+        if (!src) return;
+        e.preventDefault();
+        const title = (a.dataset.mdTitle || '').trim() || src.split('/').pop() || 'Markdown';
+        emitEvent('OPEN_MD_POPUP', {
+            src,
+            title,
+            onlineUrl: a.href || ''
+        }, 'index');
+    });
+
+    // 兼容触屏虚拟触控板派发的合成中击（原生鼠标中击由浏览器自行新开标签页）
+    document.addEventListener('auxclick', (e) => {
+        if (e.isTrusted || e.button !== 1) return;
+        const a = e.target && e.target.closest ? e.target.closest('a[data-md-src]') : null;
+        if (!a || !a.href) return;
+        e.preventDefault();
+        window.open(a.href, a.target || '_blank', 'noopener,noreferrer');
+    });
+}
+
+
 // --- 页面事件与启动 ---
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -566,6 +595,7 @@ window.addEventListener('DOMContentLoaded', () => {
         setupDragAndDrop();
     }
 
+    setupMdPopupLinks();
     initWallpaperModule();
 
     const resolveSiteRepo = () => {

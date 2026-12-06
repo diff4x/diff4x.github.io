@@ -2,11 +2,11 @@
  * sw.js —— 站点 Service Worker（离线缓存、增量更新、历史快照留档与版本防撕裂）
  * 运行于 ServiceWorkerGlobalScope；位于仓库根目录，由 gen 原地更新版本号与仿真端口。
  */
-importScripts('/src/js/core-list.js?v=1796437751625');
+importScripts('/src/js/core-list.js?v=1796574737464');
 const _scMeta = typeof FILE_MANIFEST === 'object' && FILE_MANIFEST && FILE_MANIFEST['/src/js/site-core.js'];
 importScripts('/src/js/site-core.js' + (_scMeta && _scMeta.hash ? ('?v=' + _scMeta.hash) : ''));
 
-self.SW_VERSION = '1796437751625';
+self.SW_VERSION = '1796574737464';
 
 // 缓存桶与环境标识
 const CACHE_NAME_CORE = 'core-cache-' + BUILD_VERSION;
@@ -461,7 +461,16 @@ self.addEventListener('install', event => {
                                 'Content-Length': String(rawBytes.byteLength)
                             }
                         });
-                        putPromises.push(newCache.put(url, fakeRes).then(() => cachedUrls.add(url)));
+                        putPromises.push(newCache.put(url, fakeRes).then(() => {
+                            cachedUrls.add(url);
+                            if (url.toLowerCase() === '/readme.md') {
+                                if (oldManifest[url]) {
+                                    pendingLogs.push(`🔄 [SW] 更新文件: ${url}`);
+                                } else if (isUpdate) {
+                                    pendingLogs.push(`✅ [SW] 新增文件: ${url}`);
+                                }
+                            }
+                        }));
                     } else {
                         standaloneUpdates.push(url);
                     }
@@ -520,6 +529,41 @@ self.addEventListener('install', event => {
                 if (k.startsWith('/src/js/data/fat_data_') && k.endsWith('.json')) {
                     committedManifest[k] = FILE_MANIFEST[k];
                 }
+            }
+        }
+        const readmeManifestKey = (typeof FILE_MANIFEST === 'object' && FILE_MANIFEST)
+            ? Object.keys(FILE_MANIFEST).find(k => k.toLowerCase() === '/readme.md')
+            : null;
+        if (readmeManifestKey && cachedUrls.has(readmeManifestKey) && !fallbackUrls.has(readmeManifestKey)) {
+            const newReadmeCrc = FILE_MANIFEST[readmeManifestKey] && FILE_MANIFEST[readmeManifestKey].hash
+                ? String(FILE_MANIFEST[readmeManifestKey].hash)
+                : '';
+            if (newReadmeCrc) {
+                try {
+                    const db = await openMainDB();
+                    if (db.objectStoreNames.contains('sys_state')) {
+                        const prevReadmeCrc = await new Promise(resolve => {
+                            const r = db.transaction('sys_state', 'readonly').objectStore('sys_state').get('readme_crc32');
+                            r.onsuccess = () => resolve(r.result);
+                            r.onerror = () => resolve(null);
+                        });
+                        if (prevReadmeCrc && String(prevReadmeCrc) === newReadmeCrc) {
+                            const targetLower = readmeManifestKey.toLowerCase();
+                            for (let li = pendingLogs.length - 1; li >= 0; li--) {
+                                if (pendingLogs[li].toLowerCase().endsWith(targetLower)) {
+                                    pendingLogs.splice(li, 1);
+                                }
+                            }
+                        } else {
+                            const tx = db.transaction('sys_state', 'readwrite');
+                            const done = new Promise(resolve => {
+                                tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+                            });
+                            tx.objectStore('sys_state').put(newReadmeCrc, 'readme_crc32');
+                            await done;
+                        }
+                    }
+                } catch (_) { }
             }
         }
         if (pendingLogs.length > 0) {

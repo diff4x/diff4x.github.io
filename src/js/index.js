@@ -554,6 +554,10 @@ bus.on(async ({ type, payload, from }) => {
             import('./deferred-features.js').then(m => m.showChangelog({ dbProxy, emitEvent }));
             break;
 
+        case "OPEN_MD_POPUP":
+            import('./md-viewer.js').then(m => m.openMdPopup(payload || {}));
+            break;
+
         case "OPEN_EXCERPTS_NOTEBOOK":
             import('./excerpts.js').then(m => m.ExcerptsUIManager.openAndRefresh());
             break;
@@ -1158,6 +1162,71 @@ async function loadDataInBatches(files, now, concurrency) {
     await buildAndPushData();
 }
 
+function calcCrc32Hex(buf) {
+    const bytes = new Uint8Array(buf);
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let k = 0; k < 8; k++) {
+            crc = (crc & 1) ? (0xEDB88320 ^ (crc >>> 1)) : (crc >>> 1);
+        }
+    }
+    return ((crc ^ 0xFFFFFFFF) >>> 0).toString(16);
+}
+
+let _readmeCheckPromise = null;
+async function checkReadmeUpdate() {
+    if (_readmeCheckPromise) return _readmeCheckPromise;
+    _readmeCheckPromise = (async () => {
+        try {
+            const isLocal = store.online_flag === "0";
+            const manifestObj = (!isLocal && window.FILE_MANIFEST && typeof window.FILE_MANIFEST === 'object')
+                ? window.FILE_MANIFEST
+                : null;
+            const manifestKey = manifestObj
+                ? Object.keys(manifestObj).find(k => k.toLowerCase() === '/readme.md')
+                : null;
+            let curCrc = manifestKey && manifestObj[manifestKey] && manifestObj[manifestKey].hash
+                ? String(manifestObj[manifestKey].hash)
+                : '';
+
+            if (!curCrc) {
+                if (!isLocal && navigator.onLine === false) return;
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 3000);
+                try {
+                    const res = await fetch('/README.md', {
+                        cache: isLocal ? 'no-store' : 'no-cache',
+                        credentials: 'same-origin',
+                        signal: ctrl.signal
+                    });
+                    if (!res.ok) return;
+                    curCrc = calcCrc32Hex(await res.arrayBuffer());
+                } finally {
+                    clearTimeout(timer);
+                }
+            }
+            if (!curCrc) return;
+
+            const savedCrc = await dbProxy.get('sys_state', 'readme_crc32');
+            if (!savedCrc) {
+                await dbProxy.put('sys_state', 'readme_crc32', curCrc);
+            } else if (String(savedCrc) !== curCrc) {
+                await dbProxy.addLog('🔄 更新文件: /README.md');
+                await dbProxy.put('sys_state', 'readme_crc32', curCrc);
+            }
+        } catch (err) {
+            if (!err || err.name !== 'AbortError') {
+                console.warn("[README] 更新检测失败:", err);
+            }
+        } finally {
+            _readmeCheckPromise = null;
+        }
+    })();
+    return _readmeCheckPromise;
+}
+window.checkReadmeUpdate = checkReadmeUpdate;
+
 function consumeRefreshCelebration() {
     if (store.force_refresh_cache !== "1") return;
     store.force_refresh_cache = "0";
@@ -1269,6 +1338,7 @@ async function finalizeDataLoad() {
         console.warn("媒体资源 Diff 侦测失败", err);
     }
 
+    await checkReadmeUpdate();
     consumeRefreshCelebration();
     idleRun(prewarmBaseFont);
 }

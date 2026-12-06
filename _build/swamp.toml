@@ -36,6 +36,7 @@ ebook = []
 include = [
   "/",
   "/index.html",
+  "/README.md",
   "/src/tpl/*.html",
   "/src/css/*.css",
   "/src/js/*.js",

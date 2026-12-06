@@ -37,6 +37,20 @@ const store = createStore();
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => document.querySelectorAll(selector);
 
+
+/*
+// 控制台实时盲测
+const ds = document.querySelector('#content').contentDocument.documentElement.dataset;
+ds.contentTheme = '1'; // '1' 清朗原色 | '2' 纸卡纵深 | '3' 彩纸大纲 | '0' 原版对照
+ds.hStyle = 'line';    // 'bar' 色条眉栏 | 'line' 极简底线
+ds.lv0Style = 'indent'; // 'card' 轻底齐边 | 'plain' 素底无框 | 'indent' 首行缩进
+ds.lvWidth = 'fit';    // 'block' 齐边阶梯 | 'fit' 贴字色条
+*/
+const CONTENT_THEME = '1';
+const H_STYLE = 'line';
+const LV0_STYLE = 'indent';
+const LV_WIDTH = 'fit';
+
 let toc_flag = false;
 let isAutoScrolling = false;
 
@@ -264,6 +278,10 @@ document.addEventListener('keydown', (e) => {
 });
 
 (function initStyles() {
+    document.documentElement.dataset.contentTheme = CONTENT_THEME;
+    document.documentElement.dataset.hStyle = H_STYLE;
+    document.documentElement.dataset.lv0Style = LV0_STYLE;
+    document.documentElement.dataset.lvWidth = LV_WIDTH;
     const style = document.createElement('style');
     style.id = 'content-init-fade';
     style.textContent = "body { opacity: 0; transition: opacity 0.3s ease; }";
@@ -351,7 +369,8 @@ async function format() {
 
         const paragraphs = Array.from(document.querySelectorAll('p'));
         paragraphs.forEach(paragraph => {
-            paragraph.replaceWith(renderP2TableEl(paragraph.textContent));
+            if (paragraph.closest('code')) return;
+            paragraph.replaceWith(renderP2TableEl(paragraph.textContent, paragraph.hasAttribute('th')));
         });
 
         const anchorText = anchor ? anchor.textContent : "";
@@ -1856,19 +1875,58 @@ async function start() {
     });
 }
 
-function renderP2TableEl(rawText) {
-    const lines = rawText.trim().split('\n');
+const TABLE_URL_RE = /https?:\/\/[^\s"'<>]+/gi;
+
+function appendTableCellContent(el, text) {
+    if (!text) return;
+    TABLE_URL_RE.lastIndex = 0;
+    let last = 0;
+    let m;
+    while ((m = TABLE_URL_RE.exec(text)) !== null) {
+        if (m.index > last) {
+            el.appendChild(document.createTextNode(text.slice(last, m.index)));
+        }
+        const url = m[0];
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = url;
+        el.appendChild(a);
+        last = m.index + url.length;
+    }
+    if (last === 0) {
+        el.textContent = text;
+    } else if (last < text.length) {
+        el.appendChild(document.createTextNode(text.slice(last)));
+    }
+}
+
+function renderP2TableEl(rawText, hasHeader = false) {
+    const rawLines = rawText
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line !== '');
     const table = document.createElement('table');
     table.className = 'p2tbl';
     const tbody = document.createElement('tbody');
     table.appendChild(tbody);
-    lines.forEach(line => {
+    if (rawLines.length === 0) return table;
+
+    const rows = rawLines.map(line => line.split('|').map(c => c.trim()));
+    const maxCols = rows.reduce((max, cols) => Math.max(max, cols.length), 0);
+
+    rows.forEach((cols, rowIdx) => {
+        const isHeadRow = hasHeader && rowIdx === 0;
         const tr = document.createElement('tr');
-        line.split("|").map(c => c.trim()).forEach(cell => {
-            const td = document.createElement('td');
-            td.textContent = cell;
-            tr.appendChild(td);
-        });
+        if (isHeadRow) tr.className = 'p2tbl-head';
+        const cellTag = isHeadRow ? 'th' : 'td';
+        for (let c = 0; c < maxCols; c++) {
+            const cell = document.createElement(cellTag);
+            appendTableCellContent(cell, c < cols.length ? cols[c] : '');
+            tr.appendChild(cell);
+        }
         tbody.appendChild(tr);
     });
     return table;
@@ -2490,7 +2548,8 @@ function buildRenderedTokens(rawHtml) {
     });
 
     container.querySelectorAll('p').forEach(p => {
-        p.replaceWith(renderP2TableEl(p.textContent));
+        if (p.closest('code')) return;
+        p.replaceWith(renderP2TableEl(p.textContent, p.hasAttribute('th')));
     });
 
     container.querySelectorAll('code').forEach(c => {

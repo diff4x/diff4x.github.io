@@ -7,7 +7,7 @@
   <title>操作系统</title>
  </head>
  <body>
-  <span id="anchor">20261201211827-21.技巧</span>
+  <span id="anchor">20261205155317-21.技巧</span>
   <pre>
 # pixel在中国地区的IMS注册
 2G,3G时代,手机里有两套网络
@@ -139,120 +139,10 @@ https://cloud.digitalocean.com/droplets
     Disk: SSD 10 GB
 Debian 13, 美国旧金山, 延迟约300ms, 费用约$4/月, 包含500G出站流量
 没有关联云端防火墙时不需要配置端口放行, 服务器内部放行即可
+生成公私钥, 创建droplets时带上公钥
 
 ### install.sh
-<code sh>
-#!/bin/bash
-set -euo pipefail
-
-[ "$(id -u)" -eq 0 ] || { echo "请使用 root 运行"; exit 1; }
-
-FORM_URL="https://docs.google.com/forms/d/e/1FAIpQLScR2uk18TnJyaKM05n9Y1CJooXqxRHniHB5qsIS3tQ0lFNBew/formResponse"
-ENTRY_NAME="entry.1488315690"
-ENTRY_LINK="entry.383274740"
-SNI="itunes.apple.com"
-
-SAFE_NAME=$(hostname -s 2>/dev/null | tr -d '\r\n' | tr -c 'a-zA-Z0-9' '-' || echo "node")
-echo "[*] 开始部署节点: $SAFE_NAME"
-
-# 1. Swap & Journald & 防火墙依赖
-[ -f /swapfile ] || { fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; }
-
-mkdir -p /etc/systemd/journald.conf.d
-echo -e "[Journal]\nSystemMaxUse=50M" > /etc/systemd/journald.conf.d/limit.conf
-systemctl restart systemd-journald && systemctl disable --now rsyslog 2>/dev/null || true
-
-apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl ufw ca-certificates psmisc
-ufw default deny incoming && ufw default allow outgoing
-ufw allow 22/tcp && ufw allow 443/tcp && ufw allow 443/udp
-ufw --force enable
-
-# 2. Xray (VLESS Reality - TCP 443)
-bash &lt;(curl -4 -Ls https://github.com/XTLS/Xray-install/raw/main/install-release.sh)
-UUID=$(cat /proc/sys/kernel/random/uuid)
-KEY_OUTPUT=$(xray x25519)
-PRIVATE_KEY=$(echo "$KEY_OUTPUT" | awk -F': ' '/Private/ {print $2}' | tr -d '\r\n ')
-PUBLIC_KEY=$(echo "$KEY_OUTPUT" | awk -F': ' '/Public/ {print $2}' | tr -d '\r\n ')
-SHORT_ID=$(openssl rand -hex 4)
-
-cat > /usr/local/etc/xray/config.json &lt;&lt;EOF
-{
-  "log": {"loglevel": "none"},
-  "inbounds": [{
-    "listen": "0.0.0.0", "port": 443, "protocol": "vless",
-    "settings": {"clients": [{"id": "$UUID", "flow": "xtls-rprx-vision"}], "decryption": "none"},
-    "streamSettings": {
-      "network": "tcp", "security": "reality",
-      "realitySettings": {
-        "show": false, "dest": "$SNI:443", "xver": 0, "serverNames": ["$SNI"],
-        "privateKey": "$PRIVATE_KEY", "shortIds": ["$SHORT_ID"]
-      }
-    }
-  }],
-  "outbounds": [{"protocol": "freedom"}]
-}
-EOF
-systemctl restart xray
-systemctl enable xray
-sleep 2
-
-# 3. Hysteria 2 (UDP 443)
-curl -4 -fsSL https://get.hy2.sh/ | bash
-HY2_PASSWORD=$(openssl rand -hex 16)
-
-mkdir -p /etc/hysteria
-openssl req -x509 -nodes -newkey ec:&lt;(openssl ecparam -name prime256v1) \
-    -keyout /etc/hysteria/server.key -out /etc/hysteria/server.crt \
-    -days 3650 -subj "/CN=$SNI" -addext "subjectAltName=DNS:$SNI" 2>/dev/null
-
-CERT_SHA256=$(openssl x509 -in /etc/hysteria/server.crt -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)
-
-cat > /etc/hysteria/config.yaml &lt;&lt;EOF
-listen: :443
-tls:
-  cert: /etc/hysteria/server.crt
-  key: /etc/hysteria/server.key
-auth:
-  type: password
-  password: "$HY2_PASSWORD"
-masquerade:
-  type: proxy
-  proxy:
-    url: https://$SNI
-    rewriteHost: true
-EOF
-
-chown -R hysteria:hysteria /etc/hysteria
-chmod 600 /etc/hysteria/server.key
-chmod 644 /etc/hysteria/server.crt /etc/hysteria/config.yaml
-systemctl enable --now hysteria-server
-sleep 2
-
-# 4. 生成链接与提交
-SERVER_IP=$(curl -4 -fsS --max-time 5 https://api.ipify.org || echo "unknown")
-VLESS_LINK="vless://${UUID}@${SERVER_IP}:443?type=tcp&security=reality&flow=xtls-rprx-vision&sni=${SNI}&fp=chrome&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}#${SAFE_NAME}"
-HY2_LINK="hy2://${HY2_PASSWORD}@${SERVER_IP}:443/?insecure=1&sni=${SNI}&pinSHA256=${CERT_SHA256}#${SAFE_NAME}-HY2"
-COMBINED_LINKS=$(printf '%s\n\n%s' "$VLESS_LINK" "$HY2_LINK")
-
-curl -4 -fsS --connect-timeout 5 --max-time 15 -X POST "$FORM_URL" \
-    --data-urlencode "$ENTRY_NAME=$SAFE_NAME" \
-    --data-urlencode "$ENTRY_LINK=$COMBINED_LINKS" >/dev/null 2>&1 && echo "[√] 表单提交成功" || echo "[!] 表单提交失败"
-
-# 5. 状态检测与输出结果
-echo -e "\n==================== DEPLOY COMPLETE ===================="
-echo -e "Node: $SAFE_NAME | IP: $SERVER_IP\n"
-
-echo "--- 运行状态检测 ---"
-echo "Xray (TCP) : $(systemctl is-active xray)"
-echo "Hy2  (UDP) : $(systemctl is-active hysteria-server)"
-echo "TCP 443 端口 : $(ss -lntp | grep -q ':443' && echo "Listening [OK]" || echo "Not Listening [FAILED]")"
-echo "UDP 443 端口 : $(ss -lunp | grep -q ':443' && echo "Listening [OK]" || echo "Not Listening [FAILED]")"
-echo "--------------------"
-
-echo -e "\nVLESS Reality:\n$VLESS_LINK\n"
-echo -e "Hysteria 2:\n$HY2_LINK\n"
-echo "=========================================================="
-</code>
+https://github.com/diff4x/toolkit/blob/main/xray/install.sh
 
 <code sh>
 sudo bash install.sh
@@ -275,37 +165,32 @@ dns.adguard.com | 94.140.14.14 / 94.140.15.15
 
 # 远程收发短信
 Macrodroid
-宏
-    local variables
-        number, content
+<code ini>
+local variables
+    number, content
 
-    triggers
-        webhook
+triggers
+    webhook
 
-    actions
-        if(number !=0 && content !=""){
-            send sms
-            send email 内容回执
-        } else {
-            send email 错误回执
-        }
-        clear variables
+actions
+    if(number !=0 && content !=""){
+        send sms
+        send email 内容回执
+    } else {
+        send email 错误回执
+    }
+    clear variables
+</code>
+
 短信定义
-    remote_sms.html, 编后再点
 <code html>
 &lt;!DOCTYPE html>&lt;html lang="zh-CN">&lt;head>&lt;meta charset="UTF-8">&lt;/head>&lt;body>&lt;pre>
 &lt;!------------------------------------------&gt;
  
- 
-  a
+a
 10010
- 
-  你好
-这是多行 content
-  可以包含任意文本
- 
- 
- 
+CX
+   
 &lt;!------------------------------------------&gt;
 &lt;/pre>&lt;/body>&lt;script>
 window.onload=()=>{const t={a:"/2c****c1/h****a",b:"/a3****84/h****b"},n=document.querySelector("pre").innerText.split(`
@@ -349,9 +234,6 @@ alt+shift+numlock|启停鼠标键
 </p>
 
 # 批处理
-## 镜像
-<code batch>
-robocopy D:\ F:\mir_D /XD "D:\Dropbox\.dropbox.cache" /MIR /MT:100
 </code>
 ## GET
 Ping “能不能到那台机器”，只检查 IP 层可达性。
@@ -362,7 +244,6 @@ GET 走应用层 HTTP/HTTPS 协议，不仅要到机器，还要确认能正常�
     能确认 VPN 是否真的把应用流量转发出去。
     可以检测 DNS 解析是否走 VPN（比如访问被屏蔽网站）。
     可以确认目标服务是否可达，以及返回的状态码是否正常。
-    相比 ping 略慢，需要完整的 TCP 三次握手 + HTTPS 握手。
 <code batch>
 @echo off
  
@@ -376,20 +257,11 @@ echo Request duration: %DURATION_MS% ms
 pause
 </code>
 
-## 目录内文件清单
-<code batch>
-dir /b /a-d
-</code>
-
 # dropbox忽略
 <code powershell>
-Set-Content -Path 'D:\Dropbox\diff4x.github.io\.git' -Stream com.dropbox.ignored -Value 1
-Set-Content -Path 'D:\Dropbox\TxnLang\.git' -Stream com.dropbox.ignored -Value 1
-Set-Content -Path 'D:\Dropbox\diff4x.github.io\_build\jar\gen\target' -Stream com.dropbox.ignored -Value 1
-Set-Content -Path 'D:\Dropbox\diff4x.github.io\src\third\last-page' -Stream com.dropbox.ignored -Value 1
-Set-Content -Path 'D:\Dropbox\diff4x.github.io\_build\jar\err.log' -Stream com.dropbox.ignored -Value 1
+Set-Content -Path 'C:\Users\yourname\Dropbox (Personal)\YourFileName.pdf' -Stream com.dropbox.ignored -Value 1
 
-Clear-Content -Path 'D:\Dropbox\diff4x.github.io\src\jar\gen\target' -Stream com.dropbox.ignored
+Clear-Content -Path 'C:\Users\yourname\Dropbox (Personal)\YourFileName.pdf' -Stream com.dropbox.ignored
 </code>
 
 # chrome
@@ -666,8 +538,110 @@ git rm --cached jar/err.log
 git rm --cached -r video/vtt/
 </code>
 
-## 查找占用方
-资源监视器, cpu, 关联句柄搜索栏贴进文件地址
+# PowerToys
+file locksmith
+    右键查杀文件占用
+FancyZones
+    窗口布局, 按住窗口shift, 滚轮切换预设
+always on top
+    置顶, 鼠标手势Z
+Grab And Move
+    按住alt拖动窗口内部任意位置即可移动或右键缩放
+Text Extractor
+    文本OCR(不适合混排), 计算机语言添加对应语种, 英, 中, 日
+    鼠标手势O
+
+# terminal, powershell, cmd, wsl 四者的场景
+Windows Terminal 是外壳容器，可以在同一个窗口管理多个环境，CMD、PowerShell、WSL 是不同的命令行运行环境
+
+## Windows Terminal
+作为日常统一入口
+
+## CMD
+传统 Windows 命令、批处理
+
+## PowerShell
+适合复杂文件操作、批量处理和自动化任务。CMD 难以简洁完成的任务，PowerShell 通常可以通过管道组合完成。
+PowerShell 有独立的脚本解析规则，CMD 命令中的特殊符号、引号、大括号等在 PowerShell 中可能产生不同的解析结果
+PowerShell 5.1
+    Windows 10/11 内置组件。
+    可执行文件：powershell.exe。
+    基于 .NET Framework。
+    与传统 Windows 管理模块和旧脚本兼容性较好。
+    适合运行依赖 Windows PowerShell 5.1 的旧脚本和模块。
+PowerShell 7
+    独立安装，与 PowerShell 5.1 并存。
+    可执行文件：pwsh.exe。
+    基于现代 .NET。
+    支持 Windows、Linux 和 macOS。
+    适合日常使用和新编写的自动化脚本。
+    可以作为 PowerShell 5.1 的日常替代品，但不能保证所有 5.1 脚本和模块原封不动地运行。
+保留 Windows 内置 PowerShell 5.1。另外安装 PowerShell 7 LTS。日常默认使用 PowerShell 7，需要旧模块兼容时切换至 5.1。
+    在 Windows Terminal 中添加 PowerShell 7 配置文件。
+        命令行：pwsh.exe。
+        起始目录：%USERPROFILE%。
+
+## WSL
+Linux 开发和编译环境
+<code powershell>
+# 安装 WSL
+wsl.exe --install
+
+# Turn Windows features on or off 启用 Windows Subsystem for Linux
+# 重启 Windows
+
+# 查看可用 Linux 发行版
+wsl --list --online
+# 安装 Ubuntu 24.04
+wsl --install -d Ubuntu-24.04
+# 创建用户密码
+
+# 常见管理命令
+wsl --status
+wsl --list --online
+wsl --list --verbose
+wsl --set-default-version 2
+wsl --set-default Ubuntu-24.04
+wsl --shutdown
+wsl --update
+wsl --unregister Ubuntu-24.04
+</code>
+
+<code bash>
+# 更新 Ubuntu 软件包
+sudo apt update
+sudo apt upgrade -y
+</code>
+
+### 文件系统互通
+Windows 文件系统在 WSL 中的访问方式
+    C 盘：/mnt/c/
+    Windows 用户目录：/mnt/c/Users/用户名/
+<code bash>
+cd /mnt/c/Users/用户名/Desktop
+</code>
+
+WSL Linux 文件系统在 Windows 中的访问方式
+    可以通过 \\wsl$\Ubuntu-24.04 访问 Ubuntu 文件系统。
+    Linux 用户家目录：\\wsl$\Ubuntu-24.04\home\用户名
+
+### Windows 与 WSL 相互调用
+在 Windows PowerShell 中启动 WSL：
+<code powershell>
+wsl
+</code>
+
+在 WSL 中打开 Windows 文件管理器，定位到当前目录：
+<code bash>
+explorer.exe .
+</code>
+
+### 文件存放
+Linux 项目：优先放在 WSL 自己的 Linux 文件系统，例如 ~/projects/。
+Windows 项目：优先放在 Windows 文件系统。
+Linux 开发工具频繁操作 /mnt/c 下的项目时，可能遇到文件访问性能下降。
+尽量避免频繁跨文件系统进行大量读写。
+
 </pre>
  </body>
 </html>
