@@ -573,7 +573,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 - **`bus`**（由 `SiteCore.createBus` 统一创建）：信封 `{ type, payload, from, target, tabId }`（`target` 取 `index` / `side` / `content` / `*`）。所有接收端丢弃 `tabId !== myTab` 的消息，唯一跨标签例外为 `SEARCH_CACHE_CLEARED`。
   - 目录/导航：`REQUEST_CATALOG` / `RENDER_CATALOG`、`#{html,gallery,video,audio,ebook} a`、`SYNC_CURRENT`、`show_current`、`update_bookmark_menu`、`mask`、`adj_side_width`。
-  - 视图/播放：`image`/`video`/`pdf`/`epub`/`txt`/`audio`、`play_fav_list`/`PLAY_PRESET_AUDIO`/`UPDATE_FAV_LIST`、`lightbox`、`reload_bookmark`。
+  - 视图/播放：`image`/`video`/`pdf`/`epub`/`txt`/`audio`、`play_fav_list`/`PLAY_PRESET_AUDIO`/`UPDATE_FAV_LIST`/`AUDIO_PLAYING_STATE`、`lightbox`、`reload_bookmark`。
   - 检索/高亮：`quick_search`、`CLEAR_SEARCH`、`DESTROY_HIGHLIGHT`、`REFRESH_HIGHLIGHT`、`LOCAL_SEARCH_{COUNT,RESULT,SNIPPETS,SNIPPETS_RESULT}`、`SEARCH_CACHE_CLEARED`。
   - 外围/系统：`load_comments`/`sh_comments`/`cm_count`/`COMMENT_COUNTS`、`OPEN_EXCERPTS_NOTEBOOK`/`SAVE_EXCERPT`、`OPEN_MD_POPUP`、`show_changelog`、`{SHOW,CLOSE}_GLOBAL_BOOKMARKS`、`show_update_banner` → `execute_update`、`SIM_POINTER`。
 - **`swamp_auth_sync`**：同源端口隔离的每会话 `clientKey` 同步（`CLIENT_KEY` / `REQUEST_CLIENT_KEY`），供独立标签页获取 `X-Swamp-Client`。

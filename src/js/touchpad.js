@@ -280,7 +280,7 @@ function tpDispatchSyntheticOp(win, doc, hover, op, el, clientX, clientY, extra,
             }
             if (!tpScrollAncestors(win, doc, el, deltaX, deltaY)) {
                 if (hooks.onWheelFallback) {
-                    hooks.onWheelFallback(deltaX, deltaY);
+                    hooks.onWheelFallback(deltaX, deltaY, el);
                 } else {
                     const mainScroll = doc.scrollingElement || doc.documentElement;
                     if (mainScroll && ((mainScroll.scrollHeight > mainScroll.clientHeight) || (mainScroll.scrollWidth > mainScroll.clientWidth))) {
@@ -445,6 +445,7 @@ export function initTouchpad(ctx = {}) {
     let currentTarget = null;
     let dragLockTarget = null;
     let isSelectMode = false;
+    let isDragMode = false;
     let isScrollFollow = true;
     let cursorFeedbackTimer = null;
 
@@ -574,9 +575,56 @@ export function initTouchpad(ctx = {}) {
     const localHover = tpCreateHoverTracker(window, document, { markHoverAttr: false });
     const clearLocalHover = () => localHover.clear();
 
+    const TP_POPUP_SEL = '#md-popup, #changelog-popup, #excerpts-popup, #giscus-popup, #task-pingpong-box';
+
+    function findPopupScrollBox(el, popup) {
+        let cur = el;
+        while (cur && cur !== popup && cur !== stage && cur !== document.body) {
+            const style = window.getComputedStyle(cur);
+            const canY = (cur.scrollHeight > cur.clientHeight) &&
+                (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay');
+            const canX = (cur.scrollWidth > cur.clientWidth) &&
+                (style.overflowX === 'auto' || style.overflowX === 'scroll' || style.overflowX === 'overlay');
+            if (canY || canX) return cur;
+            cur = cur.parentElement;
+        }
+        return null;
+    }
+
+    function getPopupPrimaryScrollBox(popup) {
+        if (!popup) return null;
+        if (popup.id === 'md-popup') return popup.querySelector('#md-article-wrap');
+        if (popup.id === 'changelog-popup') return popup.querySelector('#changelog-content');
+        if (popup.id === 'task-pingpong-box') return popup.querySelector('#task-pingpong-content');
+        return null;
+    }
+
+    function getLogicalRectInStage(el) {
+        if (!el) return null;
+        const sr = stage.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const sc = zoom || 1;
+        return {
+            left: (r.left - sr.left) / sc,
+            top: (r.top - sr.top) / sc,
+            right: (r.right - sr.left) / sc,
+            bottom: (r.bottom - sr.top) / sc,
+            width: r.width / sc,
+            height: r.height / sc
+        };
+    }
+
     const localHooks = {
         afterAction: () => setTimeout(() => routeOp('move'), 50),
-        onWheelFallback: (deltaX, deltaY) => {
+        onWheelFallback: (deltaX, deltaY, el) => {
+            const popup = el && el.closest ? el.closest(TP_POPUP_SEL) : null;
+            if (popup) {
+                const primary = getPopupPrimaryScrollBox(popup);
+                if (primary && !primary.contains(el)) {
+                    primary.scrollBy({ left: deltaX, top: deltaY, behavior: 'auto' });
+                }
+                return;
+            }
             if (contentFrame) {
                 sendToFrame(contentFrame, 'wheel', 0, 0, { deltaX, deltaY });
             } else if (stage.scrollHeight > stage.clientHeight || stage.scrollWidth > stage.clientWidth) {
@@ -629,7 +677,13 @@ export function initTouchpad(ctx = {}) {
         if (hit.kind === 'frame') {
             sendToFrame(hit.frame, op, hit.x, hit.y, extra);
         } else if (hit.kind === 'local') {
-            dispatchLocal(op, hit.el, hit.screenX, hit.screenY, extra || {});
+            if (op === 'select_start' || op === 'select_move' || op === 'select_end') {
+                if (typeof window.handleSimPointer === 'function') {
+                    window.handleSimPointer({ op, x: hit.screenX, y: hit.screenY });
+                }
+            } else {
+                dispatchLocal(op, hit.el, hit.screenX, hit.screenY, extra || {});
+            }
         }
     }
 
@@ -645,13 +699,26 @@ export function initTouchpad(ctx = {}) {
     }
 
     function sendOverflowWheel(overflowX, overflowY) {
-        if (!isScrollFollow) return;
+        if (!isScrollFollow || isDragMode) return;
         if (Math.abs(overflowX) <= 0.1 && Math.abs(overflowY) <= 0.1) return;
         const mult = Math.max(edgeAccelFactor(cursor.x, stage.clientWidth), edgeAccelFactor(cursor.y, stage.clientHeight));
-        routeOp('wheel', {
-            deltaX: overflowX * zoom / MOVE_SENSITIVITY * mult,
-            deltaY: overflowY * zoom / MOVE_SENSITIVITY * mult
-        });
+        const deltaX = overflowX * zoom / MOVE_SENSITIVITY * mult;
+        const deltaY = overflowY * zoom / MOVE_SENSITIVITY * mult;
+        // 滑动始于顶层浮窗滚动区且纵向滑出浮窗上下留白时，继续滚动该浮窗而非穿透底层内容
+        if (moveState && moveState.startPopup && moveState.startScrollBox &&
+            moveState.startPopup.isConnected && moveState.startScrollBox.isConnected &&
+            Math.abs(overflowY) > 0.1) {
+            const hit = resolveHit(cursor.x, cursor.y);
+            const inPopup = hit.kind === 'local' && hit.el && moveState.startPopup.contains(hit.el);
+            if (!inPopup) {
+                const pr = getLogicalRectInStage(moveState.startPopup);
+                if (pr && cursor.x >= pr.left && cursor.x <= pr.right) {
+                    moveState.startScrollBox.scrollBy({ left: deltaX, top: deltaY, behavior: 'auto' });
+                    return;
+                }
+            }
+        }
+        routeOp('wheel', { deltaX, deltaY });
     }
 
     const activePointers = new Map();
@@ -661,21 +728,62 @@ export function initTouchpad(ctx = {}) {
 
     function edgeHoldLoop() {
         edgeHoldRaf = null;
-        if (!moveState || !moveState.moved || !isScrollFollow) return;
+        if (!moveState || !moveState.moved || !isScrollFollow || isDragMode) return;
 
-        const nearLeft = cursor.x < stage.clientWidth * EDGE_ZONE;
-        const nearRight = cursor.x > stage.clientWidth * (1 - EDGE_ZONE);
-        const nearTop = cursor.y < stage.clientHeight * EDGE_ZONE;
-        const nearBottom = cursor.y > stage.clientHeight * (1 - EDGE_ZONE);
+        let localX = cursor.x;
+        let localY = cursor.y;
+        let boundW = stage.clientWidth;
+        let boundH = stage.clientHeight;
+        let directBox = null;
+
+        const hit = resolveHit(cursor.x, cursor.y);
+        const hitPopup = (hit.kind === 'local' && hit.el && hit.el.closest) ? hit.el.closest(TP_POPUP_SEL) : null;
+        if (hitPopup) {
+            const box = findPopupScrollBox(hit.el, hitPopup);
+            if (!box) {
+                edgeHoldRaf = requestAnimationFrame(edgeHoldLoop);
+                return;
+            }
+            const br = getLogicalRectInStage(box);
+            if (br && br.width > 0 && br.height > 0) {
+                localX = Math.max(0, Math.min(br.width, cursor.x - br.left));
+                localY = Math.max(0, Math.min(br.height, cursor.y - br.top));
+                boundW = br.width;
+                boundH = br.height;
+                directBox = box;
+            }
+        } else if (moveState.startPopup && moveState.startScrollBox &&
+            moveState.startPopup.isConnected && moveState.startScrollBox.isConnected) {
+            const pr = getLogicalRectInStage(moveState.startPopup);
+            if (pr && cursor.x >= pr.left && cursor.x <= pr.right && (cursor.y < pr.top || cursor.y > pr.bottom)) {
+                localX = Math.max(0, Math.min(pr.width, cursor.x - pr.left));
+                localY = cursor.y < pr.top ? 0 : pr.height;
+                boundW = pr.width;
+                boundH = pr.height;
+                directBox = moveState.startScrollBox;
+            }
+        }
+
+        const nearLeft = localX < boundW * EDGE_ZONE;
+        const nearRight = localX > boundW * (1 - EDGE_ZONE);
+        const nearTop = localY < boundH * EDGE_ZONE;
+        const nearBottom = localY > boundH * (1 - EDGE_ZONE);
 
         if (nearLeft || nearRight || nearTop || nearBottom) {
-            const multX = Math.max(edgeAccelFactor(cursor.x, stage.clientWidth), 1);
-            const multY = Math.max(edgeAccelFactor(cursor.y, stage.clientHeight), 1);
+            const multX = Math.max(edgeAccelFactor(localX, boundW), 1);
+            const multY = Math.max(edgeAccelFactor(localY, boundH), 1);
             const BASE_HOLD_SPEED = 6;
             const dx = (nearLeft ? -1 : nearRight ? 1 : 0) * BASE_HOLD_SPEED * (multX - 1);
             const dy = (nearTop ? -1 : nearBottom ? 1 : 0) * BASE_HOLD_SPEED * (multY - 1);
             if (dx || dy) {
-                routeOp('wheel', { deltaX: dx * zoom, deltaY: dy * zoom });
+                if (directBox) {
+                    const scrollStartEl = (hit.kind === 'local' && hit.el && directBox.contains(hit.el)) ? hit.el : directBox;
+                    if (!tpScrollAncestors(window, document, scrollStartEl, dx * zoom, dy * zoom)) {
+                        directBox.scrollBy({ left: dx * zoom, top: dy * zoom, behavior: 'auto' });
+                    }
+                } else {
+                    routeOp('wheel', { deltaX: dx * zoom, deltaY: dy * zoom });
+                }
             }
         }
         edgeHoldRaf = requestAnimationFrame(edgeHoldLoop);
@@ -686,12 +794,19 @@ export function initTouchpad(ctx = {}) {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
         if (activePointers.size === 1) {
+            const startHit = resolveHit(cursor.x, cursor.y);
+            const startPopup = (startHit.kind === 'local' && startHit.el && startHit.el.closest)
+                ? startHit.el.closest(TP_POPUP_SEL)
+                : null;
+            const startScrollBox = startPopup ? findPopupScrollBox(startHit.el, startPopup) : null;
             moveState = {
                 pointerId: e.pointerId,
                 startX: e.clientX, startY: e.clientY,
                 lastX: e.clientX, lastY: e.clientY,
                 lastTime: performance.now(),
                 moved: false,
+                startPopup,
+                startScrollBox,
             };
 
             if (isSelectMode) routeOp('select_start');
@@ -852,8 +967,6 @@ export function initTouchpad(ctx = {}) {
     }
     colMove.addEventListener('pointerup', endPointer);
     colMove.addEventListener('pointercancel', endPointer);
-
-    let isDragMode = false;
 
     const isToggleBtn = (act) => act === 'drag_toggle' || act === 'select_toggle' || act === 'scroll_lock_toggle';
 

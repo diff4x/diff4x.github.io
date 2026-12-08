@@ -45,6 +45,11 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
     bindPagehideSave();
     saveMediaPosition($("#_audio"));
 
+    const prevAudioEl = document.getElementById('_audio');
+    if (prevAudioEl) {
+        prevAudioEl._tpSuperseded = true;
+        try { prevAudioEl.pause(); } catch (_) { }
+    }
     const oldAudio = $("#audio"); if (oldAudio) oldAudio.remove();
     const oldBtn = $("#audio_btn"); if (oldBtn) oldBtn.remove();
 
@@ -101,9 +106,26 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
         playlistElement.replaceChildren(frag);
     };
 
+    let destroyed = false;
+
     const getCurrentTrackPath = () => {
         const li = playlistElement.children[currentSongIndex];
         return normalizeAudioPath((li && li.dataset.path) || audioPlayer.getAttribute('src') || audioPlayer.src || '');
+    };
+
+    const emitAudioState = (active, playingOverride) => {
+        if (audioPlayer._tpSuperseded) return;
+        const state = active
+            ? {
+                active: true,
+                playing: typeof playingOverride === 'boolean'
+                    ? playingOverride
+                    : (!audioPlayer.paused && !audioPlayer.ended),
+                path: getCurrentTrackPath()
+            }
+            : { active: false, playing: false, path: '' };
+        window._audioPlayState = state;
+        emitEvent('AUDIO_PLAYING_STATE', state, 'side');
     };
 
     const loadPlaylist = (newSongs, titleText) => {
@@ -192,7 +214,10 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
     };
 
     closeBtn.onclick = () => {
+        destroyed = true;
         saveMediaPosition(audioPlayer);
+        try { audioPlayer.pause(); } catch (_) { }
+        emitAudioState(false, false);
         playerContainer.remove();
         buttonElement.remove();
         if ($("#search") && $("#side")) $("#search").style.right = ($("#side").offsetWidth + 4) + "px";
@@ -213,8 +238,13 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
         progressBar.style.height = Math.max(0, Math.min(100, (audioPlayer.currentTime / dur) * 100)) + "%";
     };
 
+    audioPlayer.addEventListener('play', () => { if (!destroyed) emitAudioState(true, true); });
+    audioPlayer.addEventListener('playing', () => { if (!destroyed) emitAudioState(true, true); });
+    audioPlayer.addEventListener('pause', () => { if (!destroyed) emitAudioState(true, false); });
+
     audioPlayer.onended = () => {
-        if (playMode === 'single') audioPlayer.play().catch(() => { });
+        if (!destroyed) emitAudioState(true, false);
+        if (playMode === 'single') audioPlayer.play().catch(() => { if (!destroyed) emitAudioState(true, false); });
         else nextButton.click();
     };
 
@@ -249,7 +279,8 @@ export function openAudioPlayer(_song, _level, ctx, opts = {}) {
         audioPlayer.dataset.path = rawPath;
         audioPlayer.src = encodePathSegments(rawPath);
         resumeMediaPosition(audioPlayer, rawPath);
-        audioPlayer.play().catch(() => { });
+        emitAudioState(true, !audioPlayer.paused && !audioPlayer.ended);
+        audioPlayer.play().catch(() => { if (!destroyed) emitAudioState(true, false); });
         syncUIState();
         backfill();
     };

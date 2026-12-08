@@ -979,94 +979,110 @@ export function showGlobalBookmarkMenu(x, y, source) {
 }
 
 
-// --- 本地到期 Google Tasks 弹跳提醒 ---
+// --- 本地到期 Google Tasks 静态浮窗提醒 ---
 
 export function initDueTasksPingPong(ctx = {}) {
+    if (document.getElementById('task-pingpong-box')) return;
+
     const CHECK_INTERVAL = 5 * 60 * 1000;
     const SNOOZE_KEY = 'task_snooze_until';
+    const MAX_TASK_POPUP_Z = 10050;
 
-    let bounceTimer = null;
-    let initialized = false;
+    let positioned = false;
 
     const box = document.createElement('div');
     box.id = 'task-pingpong-box';
+    box.classList.add('elastic-anim');
     box.innerHTML = `
-        <button class="close-btn" title="暂时屏蔽15分钟">×</button>
-        <h3>⚠️ 任务到期</h3>
-        <ul id="task-pingpong-list"></ul>
+        <div id="task-pingpong-header">
+            <span class="cl-title">⚠️ 任务到期</span>
+            <button type="button" id="close-task-popup" class="cl-btn" title="暂时屏蔽15分钟">Close</button>
+        </div>
+        <div id="task-pingpong-content">
+            <ul id="task-pingpong-list"></ul>
+        </div>
     `;
-    document.body.appendChild(box);
+    const stageEl = document.getElementById('stage');
+    (stageEl || document.body).appendChild(box);
 
-    const closeBtn = box.querySelector('.close-btn');
+    const header = box.querySelector('#task-pingpong-header');
+    const closeBtn = box.querySelector('#close-task-popup');
+
+    function getStageBounds() {
+        const st = document.getElementById('stage');
+        return {
+            width: (st && st.clientWidth) || window.innerWidth,
+            height: (st && st.clientHeight) || window.innerHeight
+        };
+    }
+
+    function bringToFront() {
+        const ids = ['giscus-popup', 'changelog-popup', 'excerpts-popup', 'md-popup'];
+        let maxZ = 10001;
+        for (const id of ids) {
+            const el = document.getElementById(id);
+            if (!el) continue;
+            const z = parseInt(getComputedStyle(el).zIndex, 10);
+            if (Number.isFinite(z) && z >= maxZ) maxZ = z + 1;
+        }
+        box.style.zIndex = String(Math.min(maxZ, MAX_TASK_POPUP_Z));
+    }
+
+    function clampPosition() {
+        if (box.style.display === 'none') return;
+        const bounds = getStageBounds();
+        const w = box.offsetWidth || 340;
+        const left = Math.max(-w + 80, Math.min(bounds.width - 80, box.offsetLeft));
+        const top = Math.max(0, Math.min(Math.max(0, bounds.height - 36), box.offsetTop));
+        box.style.left = Math.round(left) + 'px';
+        box.style.top = Math.round(top) + 'px';
+    }
+
+    function showBox() {
+        const wasHidden = box.style.display === 'none' || box.style.display === '';
+        box.style.display = 'flex';
+        if (wasHidden) bringToFront();
+        if (!positioned) {
+            const bounds = getStageBounds();
+            const w = box.offsetWidth || 340;
+            const h = box.offsetHeight || 160;
+            box.style.transform = 'none';
+            box.style.margin = '0';
+            box.style.left = Math.max(0, Math.round((bounds.width - w) / 2)) + 'px';
+            box.style.top = Math.max(0, Math.round(Math.min(bounds.height * 0.15, Math.max(0, bounds.height - h)))) + 'px';
+            positioned = true;
+        } else if (wasHidden) {
+            clampPosition();
+        }
+    }
+
+    box.addEventListener('mousedown', bringToFront);
+    closeBtn.addEventListener('mousedown', (e) => e.stopPropagation());
     closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const snoozeUntil = Date.now() + 15 * 60 * 1000;
         localStorage.setItem(SNOOZE_KEY, snoozeUntil);
-        stopAnimation();
         box.style.display = 'none';
     });
 
-    box.addEventListener('mouseenter', () => {
-        stopAnimation();
-    });
+    header.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || closeBtn.contains(e.target)) return;
+        document.body.classList.add('task-popup-dragging');
+        const onDragEnd = () => {
+            document.body.classList.remove('task-popup-dragging');
+            clampPosition();
+            document.removeEventListener('mouseup', onDragEnd);
+            window.removeEventListener('blur', onDragEnd);
+        };
+        document.addEventListener('mouseup', onDragEnd);
+        window.addEventListener('blur', onDragEnd);
+    }, true);
 
-    box.addEventListener('mouseleave', () => {
-        if (box.style.display === 'block') {
-            startAnimation();
-        }
-    });
+    makeDraggable('#task-pingpong-box', '#task-pingpong-header');
 
-    const MOVE_SPEED = 0.2;
-    let posX = 0, posY = 0;
-    let vx = MOVE_SPEED, vy = MOVE_SPEED;
-
-    function startAnimation() {
-        if (bounceTimer) return;
-        box.style.display = 'block';
-
-        if (!initialized) {
-            const maxX = window.innerWidth - box.offsetWidth;
-            const maxY = window.innerHeight - box.offsetHeight;
-            posX = maxX / 2;
-            posY = maxY / 2;
-            initialized = true;
-        }
-
-        function frame() {
-            const currentMaxX = window.innerWidth - box.offsetWidth;
-            const currentMaxY = window.innerHeight - box.offsetHeight;
-            posX += vx;
-            posY += vy;
-
-            if (posX <= 0) {
-                posX = 0;
-                vx = -vx;
-            } else if (posX >= currentMaxX) {
-                posX = currentMaxX;
-                vx = -vx;
-            }
-
-            if (posY <= 0) {
-                posY = 0;
-                vy = -vy;
-            } else if (posY >= currentMaxY) {
-                posY = currentMaxY;
-                vy = -vy;
-            }
-
-            box.style.left = posX + 'px';
-            box.style.top = posY + 'px';
-            bounceTimer = requestAnimationFrame(frame);
-        }
-
-        bounceTimer = requestAnimationFrame(frame);
-    }
-
-    function stopAnimation() {
-        if (bounceTimer) {
-            cancelAnimationFrame(bounceTimer);
-            bounceTimer = null;
-        }
+    window.addEventListener('resize', clampPosition);
+    if (stageEl && typeof ResizeObserver === 'function') {
+        new ResizeObserver(clampPosition).observe(stageEl);
     }
 
     async function checkTasks() {
@@ -1083,13 +1099,11 @@ export function initDueTasksPingPong(ctx = {}) {
             if (tasks.length > 0) {
                 listContainer.innerHTML = tasks.map(t => {
                     const dueDateStr = t.due ? t.due.split('T')[0] : '无截止时间';
-                    return `<li>${escapeHtml(t.title)} <span style="font-size:11px;opacity:0.9;">(${escapeHtml(dueDateStr)})</span></li>`;
+                    return `<li>${escapeHtml(t.title)} <span class="task-due">(${escapeHtml(dueDateStr)})</span></li>`;
                 }).join('');
 
-                box.style.display = 'block';
-                if (!bounceTimer) startAnimation();
+                showBox();
             } else {
-                stopAnimation();
                 box.style.display = 'none';
             }
         } catch (err) {

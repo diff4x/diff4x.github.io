@@ -16,7 +16,7 @@ const CSS_ID = 'md-viewer-css';
 const CSS_HREF = 'src/css/md-viewer.css';
 const MIN_WIDTH = 420;                // 最小窗口宽度 (px)
 const MIN_HEIGHT = 280;               // 最小窗口高度 (px)
-const DEFAULT_WIDTH = 60 * window.innerWidth / 100;            // 首次默认宽度 (px)
+const DEFAULT_WIDTH_RATIO = 0.6;      // 首次默认宽度占比
 const DEFAULT_HEIGHT_RATIO = 0.9;     // 首次默认高度占比
 const NARROW_BREAKPOINT = 600;        // 小于此宽度时目录切换为右侧浮层 (px)
 const GOTOP_SHOW_Y = 320;             // 显示回顶按钮滚动阈值 (px)
@@ -642,8 +642,18 @@ function getStageBounds() {
     return { width: w, height: h };
 }
 
+function clientToStageLogical(clientX, clientY) {
+    const scale = window._tpZoom || 1;
+    const stage = document.getElementById('stage');
+    if (stage) {
+        const r = stage.getBoundingClientRect();
+        return { x: (clientX - r.left) / scale, y: (clientY - r.top) / scale };
+    }
+    return { x: clientX / scale, y: clientY / scale };
+}
+
 function bringToFront(popup) {
-    const ids = ['giscus-popup', 'changelog-popup', 'excerpts-popup', POPUP_ID];
+    const ids = ['giscus-popup', 'changelog-popup', 'excerpts-popup', 'task-pingpong-box', POPUP_ID];
     let maxZ = 10001;
     for (const id of ids) {
         const el = document.getElementById(id);
@@ -656,7 +666,8 @@ function bringToFront(popup) {
 
 function syncNarrowClass(popup) {
     if (!popup) return;
-    const w = popup.offsetWidth || parseFloat(popup.style.width) || DEFAULT_WIDTH;
+    const fallbackW = Math.round(getStageBounds().width * DEFAULT_WIDTH_RATIO);
+    const w = popup.offsetWidth || parseFloat(popup.style.width) || fallbackW;
     popup.classList.toggle('is-narrow', w < NARROW_BREAKPOINT);
 }
 
@@ -692,10 +703,12 @@ function applyTheme(popup, theme, { persist = false } = {}) {
 
 function applyPopupRect(popup, rect) {
     const bounds = getStageBounds();
-    const w = Math.max(MIN_WIDTH, Math.min(bounds.width - 16, Math.round(rect.width)));
-    const h = Math.max(MIN_HEIGHT, Math.min(bounds.height - 16, Math.round(rect.height)));
+    const maxW = Math.max(240, bounds.width - 16);
+    const maxH = Math.max(200, bounds.height - 16);
+    const w = Math.max(Math.min(MIN_WIDTH, maxW), Math.min(maxW, Math.round(rect.width)));
+    const h = Math.max(Math.min(MIN_HEIGHT, maxH), Math.min(maxH, Math.round(rect.height)));
     const left = Math.max(0, Math.min(Math.max(0, bounds.width - w), Math.round(rect.left)));
-    const top = Math.max(0, Math.min(Math.max(0, bounds.height - 40), Math.round(rect.top)));
+    const top = Math.max(0, Math.min(Math.max(0, bounds.height - h), Math.round(rect.top)));
     popup.style.transform = 'none';
     popup.style.margin = '0';
     popup.style.left = left + 'px';
@@ -703,6 +716,23 @@ function applyPopupRect(popup, rect) {
     popup.style.width = w + 'px';
     popup.style.height = h + 'px';
     syncNarrowClass(popup);
+}
+
+function syncPopupToStageBounds(popup) {
+    if (!popup || popup.style.display === 'none') return;
+    if (_isMaximized) {
+        const bounds = getStageBounds();
+        popup.style.width = bounds.width + 'px';
+        popup.style.height = bounds.height + 'px';
+        syncNarrowClass(popup);
+    } else {
+        applyPopupRect(popup, {
+            left: popup.offsetLeft,
+            top: popup.offsetTop,
+            width: popup.offsetWidth,
+            height: popup.offsetHeight
+        });
+    }
 }
 
 function setMaximized(popup, nextMax) {
@@ -746,9 +776,9 @@ function bindResizeHandles(popup) {
 
     const onMove = (e) => {
         if (!state) return;
-        const scale = window._tpZoom || 1;
-        const dx = (e.clientX - state.startX) / scale;
-        const dy = (e.clientY - state.startY) / scale;
+        const pt = clientToStageLogical(e.clientX, e.clientY);
+        const dx = pt.x - state.startX;
+        const dy = pt.y - state.startY;
         const bounds = getStageBounds();
 
         let left = state.left;
@@ -797,10 +827,11 @@ function bindResizeHandles(popup) {
             e.preventDefault();
             e.stopPropagation();
             bringToFront(popup);
+            const pt = clientToStageLogical(e.clientX, e.clientY);
             state = {
                 dir: handle.dataset.dir || 'se',
-                startX: e.clientX,
-                startY: e.clientY,
+                startX: pt.x,
+                startY: pt.y,
                 left: popup.offsetLeft,
                 top: popup.offsetTop,
                 width: popup.offsetWidth,
@@ -984,21 +1015,12 @@ function bindPopupEvents(popup) {
         });
     }, { passive: true });
 
-    window.addEventListener('resize', () => {
-        if (popup.style.display === 'none') return;
-        if (_isMaximized) {
-            const bounds = getStageBounds();
-            popup.style.width = bounds.width + 'px';
-            popup.style.height = bounds.height + 'px';
-        } else {
-            applyPopupRect(popup, {
-                left: popup.offsetLeft,
-                top: popup.offsetTop,
-                width: popup.offsetWidth,
-                height: popup.offsetHeight
-            });
-        }
-    });
+    window.addEventListener('resize', () => syncPopupToStageBounds(popup));
+
+    const stageEl = document.getElementById('stage');
+    if (stageEl && typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => syncPopupToStageBounds(popup)).observe(stageEl);
+    }
 
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || popup.style.display === 'none') return;
@@ -1025,9 +1047,10 @@ function scrollToHeadingById(id) {
     }
     if (!target) return;
 
+    const scale = window._tpZoom || 1;
     const wrapRect = articleWrap.getBoundingClientRect();
     const targetRect = target.getBoundingClientRect();
-    const nextTop = Math.max(0, articleWrap.scrollTop + (targetRect.top - wrapRect.top) - 12);
+    const nextTop = Math.max(0, articleWrap.scrollTop + (targetRect.top - wrapRect.top) / scale - 12);
     articleWrap.scrollTo({ top: nextTop, behavior: 'smooth' });
     setActiveTocItem(target.id);
 }
@@ -1040,17 +1063,30 @@ function setActiveTocItem(id) {
         if (isCur) activeBtn = btn;
     }
     if (activeBtn) {
-        activeBtn.scrollIntoView({ block: 'nearest' });
+        const popup = document.getElementById(POPUP_ID);
+        const tocList = $('#md-toc-list');
+        if (tocList && (!popup || !popup.classList.contains('is-toc-collapsed'))) {
+            const btnTop = activeBtn.offsetTop;
+            const btnBottom = btnTop + activeBtn.offsetHeight;
+            const viewTop = tocList.scrollTop;
+            const viewBottom = viewTop + tocList.clientHeight;
+            if (btnTop < viewTop) {
+                tocList.scrollTop = btnTop;
+            } else if (btnBottom > viewBottom) {
+                tocList.scrollTop = btnBottom - tocList.clientHeight;
+            }
+        }
     }
 }
 
 function syncActiveTocHeading() {
     const articleWrap = $('#md-article-wrap');
     if (!articleWrap || _headingEls.length === 0) return;
+    const scale = window._tpZoom || 1;
     const wrapTop = articleWrap.getBoundingClientRect().top;
     let current = _headingEls[0];
     for (let i = 0; i < _headingEls.length; i++) {
-        if (_headingEls[i].getBoundingClientRect().top - wrapTop <= 36) {
+        if ((_headingEls[i].getBoundingClientRect().top - wrapTop) / scale <= 36) {
             current = _headingEls[i];
         } else {
             break;
@@ -1202,7 +1238,8 @@ export async function openMdPopup(opts = {}) {
 
     if (!_hasCustomGeometry && !_isMaximized) {
         const bounds = getStageBounds();
-        const w = Math.min(DEFAULT_WIDTH, Math.max(MIN_WIDTH, bounds.width - 48));
+        const defaultW = Math.round(bounds.width * DEFAULT_WIDTH_RATIO);
+        const w = Math.min(defaultW, Math.max(MIN_WIDTH, bounds.width - 48));
         const h = Math.min(Math.round(bounds.height * DEFAULT_HEIGHT_RATIO), Math.max(MIN_HEIGHT, bounds.height - 48));
         applyPopupRect(popup, {
             left: (bounds.width - w) / 2,

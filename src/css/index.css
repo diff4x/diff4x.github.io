@@ -86,6 +86,7 @@ body.touchpad-active {
 /* --- 主体双栏布局 --- */
 
 #stage {
+    position: relative;
     display: flex;
     height: 100%;
 }
@@ -586,49 +587,74 @@ input#searchInput {
     padding: 0;
 }
 
+body.task-popup-dragging #content,
+body.task-popup-dragging #side {
+    pointer-events: none !important;
+}
+
 #task-pingpong-box {
-    position: fixed;
-    width: 280px;
-    max-width: 90%;
-    box-sizing: border-box;
-    padding: 8px 20px;
-    background: #2d2d2d;
-    color: #fff;
-    display: none;
-}
-
-#task-pingpong-box .close-btn {
     position: absolute;
-    top: 8px;
-    right: 10px;
-    background: #0003;
-    color: #ff0000;
-    width: 22px;
-    height: 22px;
-    cursor: pointer;
+    top: 15%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 340px;
+    max-width: 90%;
+    max-height: 60%;
+    box-sizing: border-box;
+    background: #fff;
+    z-index: 10001;
+    display: none;
+    flex-direction: column;
+    border: 1px solid #333;
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+    border-radius: 4px;
 }
 
-#task-pingpong-box .close-btn:hover {
-    background: rgba(0, 0, 0, 0.4);
+#task-pingpong-header {
+    height: 35px;
+    background: #eee;
+    cursor: move;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 15px;
+    user-select: none;
+    flex-shrink: 0;
+    border-bottom: 1px solid #ccc;
+    font-size: 14px;
+    color: #333;
 }
 
-#task-pingpong-box h3 {
-    margin: 0 0 8px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
-    padding-bottom: 4px;
+#task-pingpong-content {
+    flex: 1;
+    min-height: 0;
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 10px 15px;
+    font-size: 13px;
+    color: #333;
+    background: #fafafa;
+    line-height: 1.6;
 }
 
-#task-pingpong-box ul {
+#task-pingpong-list {
     margin: 0;
     padding-left: 18px;
-    font-size: 14px;
-    max-height: 120px;
-    overflow-y: auto;
 }
 
-#task-pingpong-box li {
+#task-pingpong-list li {
     margin-bottom: 4px;
-    word-break: break-all;
+    word-break: break-word;
+}
+
+#task-pingpong-list li:last-child {
+    margin-bottom: 0;
+}
+
+#task-pingpong-list .task-due {
+    font-size: 11px;
+    color: #666;
 }
 
 

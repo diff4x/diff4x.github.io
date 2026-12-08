@@ -101,11 +101,22 @@ export function makeDraggable(popupSelector, headerSelector) {
     let isDragging = false;
     let startX = 0, startY = 0, initialLeft = 0, initialTop = 0;
 
+    const toStagePoint = (clientX, clientY) => {
+        const scale = window._tpZoom || 1;
+        const stage = document.getElementById('stage');
+        if (stage && stage.contains(popup)) {
+            const r = stage.getBoundingClientRect();
+            return { x: (clientX - r.left) / scale, y: (clientY - r.top) / scale };
+        }
+        return { x: clientX / scale, y: clientY / scale };
+    };
+
     header.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         isDragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
+        const pt = toStagePoint(e.clientX, e.clientY);
+        startX = pt.x;
+        startY = pt.y;
         initialLeft = popup.offsetLeft;
         initialTop = popup.offsetTop;
         popup.style.position = 'absolute';
@@ -122,11 +133,9 @@ export function makeDraggable(popupSelector, headerSelector) {
             document.removeEventListener('mouseup', onUp);
             return;
         }
-        const scale = window._tpZoom || 1;
-        const left = initialLeft + (e.clientX - startX) / scale;
-        const top = initialTop + (e.clientY - startY) / scale;
-        popup.style.left = left + 'px';
-        popup.style.top = top + 'px';
+        const pt = toStagePoint(e.clientX, e.clientY);
+        popup.style.left = (initialLeft + (pt.x - startX)) + 'px';
+        popup.style.top = (initialTop + (pt.y - startY)) + 'px';
     };
 
     const onUp = () => {

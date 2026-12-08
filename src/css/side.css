@@ -111,6 +111,61 @@ li[data-touchpad-hover],
     content: " new ";
 }
 
+li.has-audio-wave::before {
+    content: none;
+}
+
+.category.has-audio-wave {
+    position: relative;
+    padding-left: 17px;
+}
+
+.audio-wave {
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    width: 12px;
+    height: 12px;
+    margin-right: 5px;
+    vertical-align: -1px;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.category.has-audio-wave > .audio-wave {
+    position: absolute;
+    left: 0;
+    top: 0.28em;
+    margin-right: 0;
+}
+
+.audio-wave i {
+    display: block;
+    width: 2.5px;
+    height: 100%;
+    background-color: #ff5722;
+    border-radius: 1px;
+    transform-origin: bottom center;
+    animation: sideAudioWave 0.75s ease-in-out infinite alternate;
+}
+
+.audio-wave i:nth-child(1) {
+    animation-delay: -0.15s;
+}
+
+.audio-wave i:nth-child(2) {
+    animation-delay: -0.55s;
+}
+
+.audio-wave i:nth-child(3) {
+    animation-delay: -0.35s;
+}
+
+.audio-wave.paused i {
+    animation-play-state: paused;
+    opacity: 0.72;
+}
+
 
 /* --- 已阅标记与私密条目状态 --- */
 
@@ -426,4 +481,16 @@ a#a3 {
     max-height: 140px;
     object-fit: contain;
     display: block;
+}
+
+
+/* --- 音频播放波浪动效 --- */
+
+@keyframes sideAudioWave {
+    0% {
+        transform: scaleY(0.28);
+    }
+    100% {
+        transform: scaleY(1);
+    }
 }

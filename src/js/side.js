@@ -27,6 +27,9 @@ let hoverTimeout = null;
 let lastMouseX = 0;
 let lastMouseY = 0;
 let commentCounts = {};
+let audioPlayState = { active: false, playing: false, path: "" };
+let audioWaveEl = null;
+let audioWaveHost = null;
 
 window.childId = childId;
 const store = createStore({ last_li_a: [], pinned_history: [] });
@@ -69,6 +72,94 @@ function refreshHtmlTitle(a) {
 function applyCommentCounts(counts) {
     commentCounts = (counts && typeof counts === "object") ? counts : {};
     document.querySelectorAll("#html a[data-path]").forEach(refreshHtmlTitle);
+}
+
+function normalizeAudioPath(raw) {
+    if (typeof raw !== "string") return "";
+    let p = raw.split("#")[0].split("?")[0].trim();
+    if (/%[0-9A-Fa-f]{2}/.test(p)) {
+        try { p = decodeURIComponent(p); } catch (_) { }
+    }
+    const idx = p.indexOf("/audio/");
+    if (idx !== -1) p = p.slice(idx + 1);
+    return p.replace(/\\/g, "/").replace(/^(?:\.\.\/|\.\/|\/)+/, "");
+}
+
+function ensureAudioWaveEl() {
+    if (!audioWaveEl) {
+        const el = document.createElement("span");
+        el.className = "audio-wave";
+        el.setAttribute("aria-hidden", "true");
+        el.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+        audioWaveEl = el;
+    }
+    return audioWaveEl;
+}
+
+function clearAudioWaveIndicator() {
+    if (audioWaveHost) {
+        audioWaveHost.classList.remove("has-audio-wave");
+        audioWaveHost = null;
+    }
+    if (audioWaveEl && audioWaveEl.parentElement) {
+        audioWaveEl.remove();
+    }
+}
+
+function resolveAudioWaveTarget(audioPath) {
+    if (!audioPath) return null;
+    const audioRoot = document.getElementById("audio");
+    if (!audioRoot) return null;
+    const link = audioRoot.querySelector(`a[data-path="${CSS.escape(audioPath)}"]`);
+    if (!link) return null;
+    const li = link.closest("li");
+    if (!li) return null;
+
+    let outermostHiddenCat = null;
+    let cur = li.parentElement;
+    while (cur && cur !== audioRoot) {
+        if (cur.tagName === "UL" && cur.classList.contains("hidden")) {
+            const prev = cur.previousElementSibling;
+            if (prev && prev.classList.contains("category")) {
+                outermostHiddenCat = prev;
+            }
+        }
+        cur = cur.parentElement;
+    }
+    return outermostHiddenCat || li;
+}
+
+function syncAudioWaveIndicator() {
+    if (!audioPlayState.active || !audioPlayState.path) {
+        clearAudioWaveIndicator();
+        return;
+    }
+    const target = resolveAudioWaveTarget(audioPlayState.path);
+    if (!target) {
+        clearAudioWaveIndicator();
+        return;
+    }
+    const wave = ensureAudioWaveEl();
+    wave.classList.toggle("paused", !audioPlayState.playing);
+    if (audioWaveHost !== target || wave.parentElement !== target) {
+        if (audioWaveHost) audioWaveHost.classList.remove("has-audio-wave");
+        target.classList.add("has-audio-wave");
+        target.prepend(wave);
+        audioWaveHost = target;
+    }
+}
+
+function applyAudioPlayState(state) {
+    if (!state || typeof state !== "object" || !state.active) {
+        audioPlayState = { active: false, playing: false, path: "" };
+    } else {
+        audioPlayState = {
+            active: true,
+            playing: !!state.playing,
+            path: normalizeAudioPath(state.path)
+        };
+    }
+    syncAudioWaveIndicator();
 }
 
 
@@ -115,8 +206,14 @@ function buildCatalogFromLiteData(data) {
     }
     if (!window._menuSystemBound) { menu(); window._menuSystemBound = true; }
 
+    audioWaveHost = null;
     try {
         applyCommentCounts(window.top && window.top.commentCounts);
+        if (window.top && window.top._audioPlayState) {
+            applyAudioPlayState(window.top._audioPlayState);
+        } else {
+            syncAudioWaveIndicator();
+        }
     } catch {}
 }
 
@@ -135,7 +232,9 @@ function renderStructuredTree(node, container, type, pathPrefix) {
             ul.className = "hidden";
             catSpan.onclick = () => {
                 const isHidden = ul.classList.toggle("hidden");
-                catSpan.className = isHidden ? "category inactive" : "category active";
+                catSpan.classList.toggle("inactive", isHidden);
+                catSpan.classList.toggle("active", !isHidden);
+                syncAudioWaveIndicator();
             };
 
             container.append(catSpan, ul);
@@ -776,6 +875,7 @@ function show_current() {
         node = ul.parentElement.closest("li, ul");
     }
 
+    syncAudioWaveIndicator();
     setTimeout(() => current.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
 }
 
@@ -946,6 +1046,10 @@ bus.on(({ type, payload }) => {
 
         case "UPDATE_FAV_LIST":
             render_fav_trigger();
+            break;
+
+        case "AUDIO_PLAYING_STATE":
+            applyAudioPlayState(payload);
             break;
 
         case "COMMENT_COUNTS":
