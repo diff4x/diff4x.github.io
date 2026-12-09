@@ -347,7 +347,7 @@ pub fn is_build_or_exec_rel(rel: &str) -> bool {
     )
 }
 
-/// 判定补丁条目是否属于与本地写接口同源的站点前端代码（默认不勾选，需查看 Diff 后回填）
+/// 判定补丁条目是否属于与本地写接口同源的站点前端代码或页面（默认不勾选，需查看 Diff 后回填）
 pub fn is_site_code_rel(rel: &str) -> bool {
     let low = rel.replace('\\', "/").trim_start_matches('/').to_ascii_lowercase();
     if is_build_or_exec_rel(&low) {
@@ -356,16 +356,15 @@ pub fn is_site_code_rel(rel: &str) -> bool {
     if low == "index.html" || low == "sw.js" {
         return true;
     }
-    if low.starts_with("src/tpl/") || low.starts_with("src/wasm/") {
+    if low.starts_with("src/tpl/") || low.starts_with("src/wasm/") || low.starts_with("html/") {
         return true;
     }
-    if low.starts_with("src/js/")
-        && !low.starts_with("src/js/data/")
-        && (low.ends_with(".js") || low.ends_with(".mjs"))
-    {
-        return true;
-    }
-    false
+    let fname = low.rsplit('/').next().unwrap_or(low.as_str());
+    let ext = Path::new(fname)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    matches!(ext, "js" | "mjs" | "cjs" | "wasm" | "html" | "htm")
 }
 
 /// 判定补丁条目是否需要 Diff 审阅门禁（构建配置或同源站点代码）

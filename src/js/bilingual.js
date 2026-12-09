@@ -231,6 +231,9 @@ if (window.top && window.top.VirtualCursor) {
                     st.remove();
                 }
             });
+            ['data-content-theme', 'data-h-style', 'data-lv0-style', 'data-lv-width'].forEach(attr => {
+                htmlClone.removeAttribute(attr);
+            });
             const clonedBody = htmlClone.querySelector('body');
             if (clonedBody) {
                 clonedBody.style.removeProperty('opacity');

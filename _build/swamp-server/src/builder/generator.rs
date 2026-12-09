@@ -48,7 +48,7 @@ struct HtmlScanOutcome {
     pending_rewrites: Vec<(PathBuf, String)>,
     rewritten_html_map: HashMap<String, String>,
     pruned_lines: usize,
-    image_set: HashSet<String>,
+    public_image_set: HashSet<String>,
     used_images: HashSet<String>,
 }
 
@@ -301,6 +301,8 @@ pub fn run_with_options(
         PreparedManifest::Updated { core_list_js, .. } => Some(core_list_js.as_str()),
         PreparedManifest::Unchanged { .. } => None,
     };
+    let staged_idle_list =
+        build_idle_image_list_text(&html_outcome.public_image_set, &html_outcome.used_images);
 
     assert_no_private_leak(
         cfg,
@@ -314,6 +316,7 @@ pub fn run_with_options(
         staged_syn_js,
         staged_core_list_js,
         &cmt_json,
+        staged_idle_list.as_deref(),
         logs,
     )?;
 
@@ -365,7 +368,7 @@ pub fn run_with_options(
         );
     }
 
-    generate_idle_image_list(cfg, &html_outcome.image_set, &html_outcome.used_images);
+    write_idle_image_list(cfg, staged_idle_list.as_deref());
 
     Ok(())
 }
@@ -1125,28 +1128,35 @@ fn process_html_files_and_images(
         pending_rewrites,
         rewritten_html_map,
         pruned_lines,
-        image_set,
+        public_image_set,
         used_images,
     })
 }
 
-fn generate_idle_image_list(
-    cfg: &ServerConfig,
-    image_set: &HashSet<String>,
+/// 仅基于公开可见图集生成闲置图片清单文本，杜绝被 .gitignore 忽略的私有图文件名进入公网产物
+pub(crate) fn build_idle_image_list_text(
+    public_image_set: &HashSet<String>,
     used_images: &HashSet<String>,
-) {
-    let mut idle: Vec<String> = image_set
+) -> Option<String> {
+    let mut idle: Vec<String> = public_image_set
         .iter()
         .filter(|p| !used_images.contains(*p) && p.starts_with("../gallery/img/"))
         .map(|p| p.trim_start_matches("../gallery/img/").to_string())
         .collect();
+    if idle.is_empty() {
+        return None;
+    }
+    idle.sort();
+    Some(idle.join("\n") + "\n")
+}
+
+fn write_idle_image_list(cfg: &ServerConfig, idle_text: Option<&str>) {
     let img_dir = cfg.gallery_dir.join("img");
     let idle_path = img_dir.join("idle-list.txt");
 
-    if !idle.is_empty() {
-        idle.sort();
+    if let Some(content) = idle_text {
         let _ = fs::create_dir_all(&img_dir);
-        let _ = write_atomic(&idle_path, &(idle.join("\n") + "\n"), false);
+        let _ = write_atomic(&idle_path, content, false);
     } else if idle_path.is_file() {
         let _ = fs::remove_file(&idle_path);
     }
@@ -2184,6 +2194,7 @@ fn assert_no_private_leak(
     staged_synonyms_js: Option<&str>,
     staged_core_list_js: Option<&str>,
     staged_cmt_json: &str,
+    staged_idle_list: Option<&str>,
     logs: Option<&LogBus>,
 ) -> Result<(), String> {
     if private_page_names.is_empty() {
@@ -2243,6 +2254,12 @@ fn assert_no_private_leak(
         "discussion_id_mapper.json".to_string(),
         staged_cmt_json.to_string(),
     ));
+    if let Some(idle_txt) = staged_idle_list {
+        blobs.push((
+            "gallery/img/idle-list.txt (staged)".to_string(),
+            idle_txt.to_string(),
+        ));
+    }
 
     let disk_public_docs =
         load_independent_public_corpus_from_disk(cfg, rules, private_page_names);
@@ -2374,6 +2391,10 @@ pub fn verify_public_outputs_clean(
         ("synonyms.js", cfg.js_dir.join("synonyms.js")),
         ("core-list.js", cfg.js_dir.join("core-list.js")),
         ("discussion_id_mapper.json", cfg.discussion_id_mapper.clone()),
+        (
+            "gallery/img/idle-list.txt",
+            cfg.gallery_dir.join("img").join("idle-list.txt"),
+        ),
     ] {
         if path.is_file() {
             if let Ok(txt) = fs::read_to_string(&path) {

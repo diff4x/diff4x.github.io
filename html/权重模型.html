@@ -92,76 +92,164 @@ SFT（指令微调）
 能不能继承、继承多少，需要实验验证，并不是所有蒸馏都会留下可识别的指纹。
 
 # 调参策略
-固定环境基线
-    硬件环境：Ryzen 9 9955HX3D 16 核 + 48 GB DDR5 + RTX 5070 Ti Laptop 12 GB
-    固定模型：Huihui-Qwen3.6-35B-A3B-Claude-4.7-Opus-abliterated-MTP Q4_K（本体 21.06 GiB + 视觉权重 0.86 GiB）
-    核心物理约束：12 GB 显存无法全载 21 GB 模型，必须走 GPU 与 CPU 内存混合卸载的 MoE 推理路径
+
+## 硬件基线与双模特性
+实测硬件平台
+    CPU：AMD Ryzen 9 9955HX3D（16 核 32 线程，支持 AVX / AVX2，大容积 3D V-Cache 利好 CPU MoE 专家计算与查表命中）
+    内存：47.1 GiB 可用系统内存（48 GB DDR5），与显存合计总内存池约 59 GiB
+    显卡：NVIDIA GeForce RTX 5070 Ti Laptop GPU 12 GB（CUDA 12.0）
+    核心物理约束：两款 35B MoE 均超过 12 GB 显存，必须走 GPU 专用显存与 CPU 系统内存混合卸载路径
+
+双模型架构与显存特征对照
+<p th>
+对比维度 | Qwen3.6（qwen36） | Qwen4（qwen4）
+权重型号 | Huihui-Qwen3.6-35B-A3B-Claude-4.7-Opus-abliterated-MTP（Q4_K） | AtomicChat/Qwen4-35B-A3B-Uncensored（AD-Q4_K_M）
+体积与内存分布 | 单文件本体 21.06 GiB + 视觉权重 mmproj 约 858 MB | 双分片共约 38.6 GB：分片 1 主干与 MoE 约 24.5 GB + 分片 2 PLE 查表约 14.1 GB（驻留内存不占显存）
+总内存余量 | 约占 22 GB / 59 GiB，内存余量充裕 | 约占 38.6 GB / 59 GiB，仅余约 20 GB，大上下文需留意物理内存上限
+注意力与 KV 开销 | 标准注意力，64K 需降 q4_0 KV 并缩批防爆显存 | 线性与稀疏混合注意力（qwen4exp），KV 显存占用极低，常规可放宽至 16K~32K，长窗稳跑 96K
+视觉与投机解码 | 目录内置 mmproj 可按需屏蔽；内置 MTP | 内置 MTP；主包无视觉文件，识图需另配 mmproj-Qwen4-35B-A3B-BF16.gguf（约 902 MB）
+能力与采样特征 | Claude 4.7 蒸馏推理与文风均衡，低温严谨稳健 | 彻底去审查、长程推理强；思考模式需偏高温度防死循环，非思考模式需高存在惩罚抑复读
+</p>
+
+## 参数分层与硬性底线
 参数分层
-    加载参数（Load Config）：决定显存分配、槽位与模型重载，写入 lm_profile.json 由 0_load_model.bat 强覆写，切换需重载模型（约 15 秒）
-    推理参数（Inference Config）：决定思考深度、采样随机性与输出上限，随每次 API 请求或客户端会话传入，无需重载模型可随时热切
-底线
+    加载参数（Load Config）：决定显存分配、并发槽位、上下文长度与 MTP 开关，由统一调度脚本全量覆写 LM Studio 底层默认配置 JSON 并以最高优先权 CLI 加载，切换需重载模型
+    推理参数（Inference Config）：决定思考深度、采样随机性、惩罚项与输出上限，由客户端右侧栏或 API 请求体（/v1/chat/completions）传入，同一加载实例下可随时热切
+
+五条物理底线
     守住共享 GPU 内存趋近于 0 的红线
         加载侧始终保持 gpu_offload 为 auto，禁止手填偏高的固定 GPU 层数
-        一旦挤爆 12 GB 专用显存落入 Windows 共享 GPU 内存，跨 PCIe 搬运权重会让速度从约 47 t/s 断崖跌至约 8 t/s
+        依赖底层 common_fit_params 自动贴合 12 GB 专用显存；一旦溢出至 Windows 共享 GPU 内存，跨 PCIe 搬运会让吐字速度从 45+ t/s 断崖跌至约 8 t/s
     并发槽位恒定为 1（parallel = 1）
         单路推理每次仅激活 3B 参数，9955HX3D 配合 DDR5 带宽刚好喂饱
-        多路并发会使不同请求同时命中不同 MoE 专家子集，内存搬运量倍增导致总吞吐反降，且极易触发统一 KV 缓存（kv_unified）爆上下文
-    CPU 线程池锁定 12 至 14
-        匹配 9955HX3D 的 16 个物理大核，兼顾双通道 DDR5 内存带宽与系统前台余量，避免超线程调度争抢
+        多路并发会使不同请求命中不同 MoE 专家子集，内存搬运量倍增导致总吞吐反降，且极易触发统一 KV 缓存（kv_unified）爆窗
+    CPU 线程池统一锁定 14
+        匹配 9955HX3D 的 16 个物理大核，留出 2 核给系统前台与 CUDA 调度，避免超线程争抢
     常开三项零损加速
         flash_attention 设为 true
-        kv_cache_quant_k 与 kv_cache_quant_v 设为 q8_0
-        mtp_enabled 设为 true，实测投机解码接受率 60% 至 68%（平均单步 2.8 至 3.0 tokens），是维持 45+ t/s 的核心
+        kv_cache_quant_k 与 kv_cache_quant_v 常规设为 q8_0（超长文档档降级为 q4_0）
+        mtp_enabled 设为 true，两款模型均内置 MTP，低温下草稿接受率可达 60%~70%，是维持高吞吐的核心
+    守住 Qwen4 物理内存红线
+        Qwen4 双分片常驻 38.6 GB，启用 96K 超长文档档时应关闭重内存浏览器标签或虚拟机，避免触及 47.1 GiB 物理内存上限引发硬盘页面交换
 
 ## 加载参数
 全局固定加载项
     parallel：1
     gpu_offload：auto
-    cpu_threads：12 至 14
+    cpu_threads：14
     flash_attention：true
     offload_kv_cache_to_gpu：true
     mtp_enabled：true
+
 关键取舍
-    上下文长度与吐字速度的跷跷板
-        8192：显存余量最大，吐字速度处于天花板区间（45~58 t/s）
-        16384 至 32768：略微多卸载 1~2 层专家到内存，速度仍稳在 35~45 t/s，是日常对话与编程甜点区
-        65536 及以上：必须先屏蔽视觉权重并将 eval_batch_size 降至 512，必要时将 KV 量化降级为 q4_0，切勿直接拉到 262144
-    视觉权重（mmproj-model-f16.gguf）的显存置换
-        占用约 858 MB 显存，在 12 GB 显存中等价于 1~2 层模型权重或数万 tokens 的 KV 缓存空间
-        纯文本或长代码周期可将 disable_vision_mmproj 设为 true，首次屏蔽后重启一次 LM Studio 刷新索引缓存即可生效
-    MTP 投机解码加载开关
-        绝大多数场景保持开启均能显著提速，仅在极高随机采样创意写作出现明显停顿感时才考虑关闭
+    上下文长度与吞吐跷跷板
+        Qwen3.6：8K 保留最大显存余量，吐字达 45~58 t/s 天花板；16K~24K 稳在 35~45 t/s 为日常与编程甜点区；64K 必须屏蔽视觉、将 eval_batch_size 降至 512 并将 KV 降至 q4_0
+        Qwen4：受益于线性与稀疏混合注意力低 KV 占用，16K~32K 为日常与编程甜点区；96K 长文档档配 q4_0 KV 与 eval_batch_size 512 即可稳跑，若任务管理器显示共享显存接近 0 且内存有余可探至 128K
+    视觉权重（mmproj）的显存置换
+        mmproj 占用约 858 MB（Qwen3.6）至 902 MB（Qwen4）显存，在 12 GB 显存下等价于 1~2 层模型权重或数万 tokens 的 KV 缓存空间
+        纯文本、批量与长文档场景一律将 disable_vision_mmproj 设为 true 释放显存；首次屏蔽若触发 LM Studio 索引缓存报错，脚本会自动恢复并兜底重试，彻底生效需重启一次 LM Studio 刷新索引
+        Qwen4 目录默认不含 mmproj，脚本自动按纯文本加载；需多模态识图时放入对应 mmproj 文件并重启 LM Studio 即可激活
+
+### Qwen3.6 场景加载档位
 <p th>
-应用场景 | context_length | eval_batch_size | kv_cache_quant | disable_vision_mmproj | 加载侧重
-批量结构化处理（字幕翻译、JSON 提取、批量摘要） | 8192 | 1024 | q8_0 | true（推荐）或 false | 保留最大显存余量，拉满前缀 KV Cache 复用与 45~58 t/s 吞吐
-代码编写、Debug 与复杂逻辑推理 | 16384~32768 | 1024 | q8_0 | true（省显存保速） | 兼顾多文件上下文与 35~45 t/s 稳定生成速度
-超长文档精读与整库分析 | 32768~65536 | 512 | q8_0（64K 可降 q4_0） | true（必关） | 释放 858 MB 视觉显存并降批大小，防 Prefill 瞬间爆显存
-创意写作、角色扮演与润色 | 16384~32768 | 1024 | q8_0 | true | 支撑多轮长剧情记忆，保持稳定混合卸载比例
-多模态识图、截图排错与 OCR | 16384 | 1024 | q8_0 | false（必开） | 单张高清图占 1000~2500 tokens，上下文不宜低于 16384
-日常快问快答与轻量助手 | 8192~16384 | 1024 | q8_0 | 按需 | 优先低显存压力与低首字延迟
+场景 ID | 应用场景 | context_length | eval_batch_size | kv_cache_quant | disable_vision_mmproj | 加载侧重
+batch | 批量结构化处理（字幕翻译、JSON 提取、批量摘要） | 8192 | 1024 | q8_0 | true | 45~58 t/s 满血吞吐，吃满前缀 KV Cache
+code | 代码编写、Debug 与复杂逻辑推理 | 24576 | 1024 | q8_0 | true | 24K 甜点窗，兼顾多文件上下文与 35~45 t/s 稳定速度
+longdoc | 超长文档精读与整库分析 | 65536 | 512 | q4_0 | true | 释放 858 MB 视觉显存并降批防 Prefill 瞬间爆显存
+creative | 创意写作、角色扮演与润色 | 24576 | 1024 | q8_0 | true | 24K 长剧情记忆，保持稳定混合卸载比例
+vision | 多模态识图、截图排错与 OCR | 16384 | 1024 | q8_0 | false | 强制启用 mmproj，兼顾单张高清图 1000~2500 tokens 开销
+chat | 日常快问快答与轻量助手 | 16384 | 1024 | q8_0 | false | 16K 均衡档并保留视觉模块，支持随时发图
+</p>
+
+### Qwen4 场景加载档位
+<p th>
+场景 ID | 应用场景 | context_length | eval_batch_size | kv_cache_quant | disable_vision_mmproj | 加载侧重
+batch | 批量结构化处理（字幕翻译、JSON 提取、批量摘要） | 16384 | 1024 | q8_0 | true | 混合注意力极省 KV 显存，16K 兼顾吞吐与大批量直出
+code | 代码编写、Debug 与长程 Agent 推理 | 32768 | 1024 | q8_0 | true | 32K 充裕代码窗配 MTP 加速，适配多文件与长思维链
+longdoc | 超长文档精读与整库分析 | 98304 | 512 | q4_0 | true | 96K 超长窗防 Prefill 峰值爆显存，注意系统物理内存余量
+creative | 创意写作、无审查角色扮演与润色 | 32768 | 1024 | q8_0 | true | 32K 长剧情记忆，完整释放 Uncensored 权重表现
+vision | 多模态识图、截图排错与 OCR | 16384 | 1024 | q8_0 | false | 启用外置 mmproj（约 902 MB），纯文本任务切回关视觉档
+chat | 日常快问快答与轻量助手 | 24576 | 1024 | q8_0 | false | 24K 均衡档，兼顾低延迟秒回与随时图文交互
 </p>
 
 ## 推理参数
-推理参数由客户端界面或业务脚本请求体（/v1/chat/completions）传入，同一加载实例下可按任务随时切换
-关键联动
-    思考开关与 max_tokens 必须成对调整
-        该模型原生仅支持二元思考开关，请求体传 reasoning_effort 为 none 即关闭，留空或不传即开启
-        受 Claude 4.7 Opus 蒸馏特性影响，开启思考后会倾向输出 1000~2500 tokens 的多步草拟与复盘
-        批量、定格式、轻推理任务一律传 none；凡开启思考，max_tokens 至少给 6144~8192，防止思考耗尽额度导致正文为空
-    采样温度对 MTP 命中率的影响
-        低温（0.1~0.4）处理翻译、代码、JSON 时输出高度可预测，MTP 草稿接受率可达 60%~70%，加速收益最高
-        高温（0.75 及以上）处理创意写作时接受率会降至 30%~40%，但配合混合推理通常仍为正收益
-    前缀缓存（KV Cache）利用技巧
-        批量脚本务必将规则与术语表固定在 System Prompt 中且全文保持一字不变，仅变动 User Prompt 内容，可使第二批起 Prompt 评估耗时从十余秒降至 1~2 秒
+双模型核心差异与关键联动
+    思考开关机制与 max_tokens 成对调整
+        Qwen3.6 为二元开关：API 传 reasoning_effort 为 none 即关，留空即开；受 Claude 蒸馏影响思维链常占 1000~2500 tokens，开启时 max_tokens 至少给 8192 防正文截断
+        Qwen4 支持分级思考（none / low / medium / high，留空默认 high）：思维链更长，批量任务务必显式传 none；编程与长文档深析 max_tokens 建议给 12288 至 16384
+    采样防死循环与防复读策略差异
+        Qwen3.6 编程与批量任务吃极低温（0.2~0.3）最稳；创意写作配 min_p 0.05、presence_penalty 0.2、repeat_penalty 1.05 防发散与复读
+        Qwen4 思考模式忌用极低温，容易陷入自我纠结死循环；编程推荐 temperature 0.7、top_p 0.95、top_k 20，若仍遇循环直接调至官方 1.0
+        Qwen4 非思考模式偏容易复读，日常快答采用官方甜点参数 temperature 0.7、top_p 0.8、top_k 20、presence_penalty 1.5；创意连写设 presence_penalty 1.0，出现词句重复时升至 1.5
+    温度对 MTP 命中率的影响
+        低温（0.2~0.3）处理翻译、代码、JSON 时高度可预测，MTP 草稿接受率达 60%~70%，加速收益最高
+        高温（0.8 及以上）创意写作接受率降至 30%~40%，混合推理下通常仍为正收益
+    前缀缓存（KV Cache）与滚动窗口保护
+        批量脚本务必将规则与术语表固定在 System Prompt 中且全程一字不变，第二批起 Prompt 评估耗时可从十余秒降至 1~2 秒
+        编程、长文档、长剧情与连续多图会话，在 LM Studio 右侧栏将 Context Overflow 设为 Rolling Window，防止逼近上下文上限报错中断
+
+### Qwen3.6 推理参数表
 <p th>
-应用场景 | reasoning_effort | temperature | top_p | max_tokens | 补充采样与请求策略
-批量结构化处理（字幕翻译、JSON 提取、批量摘要） | none（必关） | 0.2~0.3 | 0.85 | 4096 | 固定 System Prompt 吃满前缀缓存，关思考防截断，单批 20~25 条最稳
-代码编写、Debug 与复杂逻辑推理 | 开启（留空） | 0.15~0.25 | 0.9 | 8192 | 发挥 Claude 蒸馏思考链，低温保语法严谨，大额度防思考占满输出
-超长文档精读与整库分析 | 总结关、深析开 | 0.3 | 0.9 | 4096~8192 | 纯摘要传 none 提速，跨章节深度推理留空开思考并配 8192 额度
-创意写作、角色扮演与润色 | 构思开、正文关 | 0.7~0.85 | 0.95 | 4096 | 配合 min_p 0.05 防胡言乱语，适当加 presence_penalty 0.2 减复读
-多模态识图、截图排错与 OCR | 识图关、推理开 | 0.2 | 0.85 | 4096 | 纯文字提取传 none 直出，图表分析或界面排错留空开思考
-日常快问快答与轻量助手 | none（默认关） | 0.5~0.6 | 0.9 | 2048~4096 | 默认追求秒回，遇复杂问题临时移除 reasoning_effort 切开思考
+场景 ID | reasoning_effort | temperature | top_p | max_tokens | 补充采样与使用要点
+batch | none（必关） | 0.3 | 0.85 | 4096 | 固定 System Prompt 吃满前缀缓存，单批 20~25 条最稳
+code | 开启（留空） | 0.2 | 0.9 | 8192 | 低温保语法严谨，开 Rolling Window，大额度防思考占满
+longdoc | 摘要关、深析开 | 0.3 | 0.9 | 8192 | 摘要传 none 提速，跨章节深析留空开思考，必开 Rolling Window
+creative | 构思开、正文关 | 0.8 | 0.95 | 4096 | 配 min_p 0.05、presence_penalty 0.2、repeat_penalty 1.05，必开 Rolling Window
+vision | OCR 关、排错开 | 0.2 | 0.85 | 4096 | 纯文字直出传 none，报错与图表分析开思考，多图开 Rolling Window
+chat | none（默认关） | 0.55 | 0.9 | 4096 | 默认秒回，遇难题直接点界面 Thinking 单轮临时开启
 </p>
+
+### Qwen4 推理参数表
+<p th>
+场景 ID | reasoning_effort | temperature | top_p | top_k | presence_penalty | max_tokens | 补充采样与使用要点
+batch | none（必关） | 0.3 | 0.85 | 20 | 0.2 | 4096 | 必传 none 防默认 high 思考拖慢，min_p 设 0.0，批量超时建议 180s
+code | high 或 medium | 0.7 | 0.95 | 20 | 0.0 | 16384 | 忌极低温防死循环（卡循环拉至 1.0），min_p 0.0，开 Rolling Window
+longdoc | 摘要关、深析开 | 0.6 | 0.9 | 20 | 0.5 | 12288 | min_p 0.0，必开 Rolling Window，按需临时切换思考开关
+creative | 构思开、正文关 | 0.85 | 0.92 | 20 | 1.0 | 6144 | 配 min_p 0.05 与 repeat_penalty 1.05；连写复读时存在惩罚提至 1.5
+vision | OCR 关、排错开 | 0.3 | 0.85 | 20 | 0.5 | 4096 | min_p 0.0，多图开 Rolling Window，需确认目录已放 mmproj
+chat | none（默认关） | 0.7 | 0.8 | 20 | 1.5 | 4096 | 官方非思考防复读甜点，min_p 0.0；临时开思考时存在惩罚降回 0~0.2
+</p>
+
+## 双模调度与工作流落地
+目录组织
+<code text>
+model_env/
+    load_model.bat          统一调度入口（先选模型，再选环境与 Preset）
+    profiles.json           多模型配置（global_defaults + qwen36 / qwen4 各 6 档）
+    subtitle_translate/
+        1_export_vtt.bat    MKV 字幕抽取（不依赖大模型）
+        2_whisper_vtt.bat   Whisper 听写补全（启动前自动卸载任意已载 LLM）
+        3_translate_vtt.bat 双模字幕翻译引擎（支持交互与 CLI 切换模型）
+        config.json         路径、术语表与双模型加载/翻译参数
+</code>
+
+调度机制要点
+    统一模型加载器（load_model.bat）
+        两级交互选模再选环境，启动即检查本地文件与双分片完整性（防漏分片 2）；环境页输入 b 返回重选模型，输入 编号p 免重载直接输出并复制 System Prompt
+        自动调用 lms ls --llm --json 按路径与主干文件名校准实际 modelKey，规避双分片 GGUF 索引名差异
+        每次正式加载全量覆写底层默认配置 JSON 清空旧预设残留，再按最高优先权 CLI 参数拉起
+    双模字幕翻译链路（subtitle_translate）
+        1_export_vtt.bat 与 2_whisper_vtt.bat 保持通用无需改动，听写前自动清掉任意已载大模型显存
+        3_translate_vtt.bat 启动探测当前热驻留模型并高亮提示；目标模型与 ctx、parallel 一致时直接复用省去重载，切换模型时自动卸载旧实例
+        完整按模型透传 top_k、min_p、presence_penalty、repeat_penalty 与 reasoning_effort
+        需要同集对比 Qwen3.6 与 Qwen4 译文时，将 config.json 中 qwen4 的 out_suffix 临时改为 .qwen4 即可隔离输出互不覆盖
+
+常用命令速查
+<p th>
+命令 | 作用
+load_model.bat | 交互式两级菜单（先选模型，再选 6 档场景环境）
+load_model.bat qwen4 code | 直达加载 Qwen4 编程档并复制对应 System Prompt
+load_model.bat qwen4 4p | 免重载仅输出并复制 Qwen4 创意写作预设
+load_model.bat batch | 兼容旧单参调用，默认走列表首个模型（Qwen3.6）批量档
+3_translate_vtt.bat | 交互选模执行字幕翻译（直接回车走 default_model）
+3_translate_vtt.bat qwen4 | 跳过菜单直接切换至 Qwen4 翻译待处理字幕
+3_translate_vtt.bat qwen36 -f | 强制重载 Qwen3.6 后执行字幕翻译
+</p>
+
+加载后闭环核验
+    核对脚本末尾输出的实际上下文、并发槽位与视觉模块状态是否与设定档位一致
+    检查底层 llama-server 日志摘要中的 common_fit_params、offload、per_layer_token_embd（Qwen4 PLE 查表驻留内存）与 n_cpu_moe 行
+    打开任务管理器 GPU 页复核：共享 GPU 内存维持在极低水平（低于 1 GB），且 Qwen4 大上下文模式下系统物理内存未触顶
 
 # ComfyUI
 ## 搭建

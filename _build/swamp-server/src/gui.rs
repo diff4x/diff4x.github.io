@@ -328,6 +328,8 @@ enum BusySlot {
     Webp,
     Keep,
     StreetView,
+    ApplyRollback,
+    DownloadsCleanup,
 }
 
 struct SingleFlightGuard {
@@ -358,6 +360,8 @@ struct GuiMailbox {
     webp_busy: AtomicBool,
     keep_busy: AtomicBool,
     sv_busy: AtomicBool,
+    apply_rollback_busy: AtomicBool,
+    downloads_cleanup_busy: AtomicBool,
 }
 
 impl GuiMailbox {
@@ -378,6 +382,8 @@ impl GuiMailbox {
             webp_busy: AtomicBool::new(false),
             keep_busy: AtomicBool::new(false),
             sv_busy: AtomicBool::new(false),
+            apply_rollback_busy: AtomicBool::new(false),
+            downloads_cleanup_busy: AtomicBool::new(false),
         }
     }
 
@@ -387,6 +393,8 @@ impl GuiMailbox {
             BusySlot::Webp => &self.webp_busy,
             BusySlot::Keep => &self.keep_busy,
             BusySlot::StreetView => &self.sv_busy,
+            BusySlot::ApplyRollback => &self.apply_rollback_busy,
+            BusySlot::DownloadsCleanup => &self.downloads_cleanup_busy,
         }
     }
 

@@ -21,7 +21,7 @@ pub struct GitPushOptions<'a> {
 
 // --- 纯函数与路径解析辅助 ---
 
-/// 根据上游分支与远端引用状态构造待推送历史扫描的 `git log` 参数（含 `-m` 合并提交展开与 `-z` NUL 分隔）
+/// 根据上游分支与远端引用状态构造待推送历史扫描的 `git log` 参数（含 `--diff-filter=d` 放行清理删除、`-m` 合并展开与 `-z` NUL 分隔）
 pub fn build_unpushed_log_args(has_upstream: bool, has_any_remote_ref: bool) -> Vec<&'static str> {
     if has_upstream {
         vec![
@@ -30,6 +30,7 @@ pub fn build_unpushed_log_args(has_upstream: bool, has_any_remote_ref: bool) -> 
             "log",
             "@{u}..HEAD",
             "--name-only",
+            "--diff-filter=d",
             "--pretty=format:",
             "-m",
             "-z",
@@ -43,6 +44,7 @@ pub fn build_unpushed_log_args(has_upstream: bool, has_any_remote_ref: bool) -> 
             "--not",
             "--remotes",
             "--name-only",
+            "--diff-filter=d",
             "--pretty=format:",
             "-m",
             "-z",
@@ -54,6 +56,7 @@ pub fn build_unpushed_log_args(has_upstream: bool, has_any_remote_ref: bool) -> 
             "log",
             "HEAD",
             "--name-only",
+            "--diff-filter=d",
             "--pretty=format:",
             "-m",
             "-z",
@@ -239,6 +242,7 @@ where
             "diff",
             "--cached",
             "--name-only",
+            "--diff-filter=d",
             "-z",
         ])
         .output()

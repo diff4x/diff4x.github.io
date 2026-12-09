@@ -880,30 +880,53 @@ export const BookDB = {
         try {
             const db = await this.init();
             if (!db) return;
-            const trimHalf = (storeName, scope) => new Promise((resolve) => {
-                const tx = db.transaction([storeName, BOOK_META_STORE], 'readwrite');
-                const os = tx.objectStore(storeName);
-                const ms = tx.objectStore(BOOK_META_STORE);
-                const idx = os.index('by_lastAccess');
-                const keys = [];
-                const req = idx.openKeyCursor(null, 'next');
-                req.onsuccess = () => {
-                    const cur = req.result;
-                    if (cur) {
-                        keys.push(cur.primaryKey);
-                        cur.continue();
-                    } else {
-                        const cut = Math.ceil(keys.length / 2);
-                        for (let i = 0; i < cut; i++) {
-                            os.delete(keys[i]);
-                            ms.delete(scope === 'extract' ? makeExtractMetaKey(keys[i]) : makeSearchMetaKey(keys[i]));
+            await this._ensureMetaLoaded(db);
+
+            const trimByMeta = async (storeName, scope, metaMap) => {
+                if (metaMap && metaMap.size > 0) {
+                    const rows = Array.from(metaMap.entries()).sort(
+                        (a, b) => (a[1].lastAccess || 0) - (b[1].lastAccess || 0)
+                    );
+                    const cut = Math.ceil(rows.length / 2);
+                    const victims = rows.slice(0, cut).map(([k]) => k);
+                    await new Promise((resolve) => {
+                        const tx = db.transaction([storeName, BOOK_META_STORE], 'readwrite');
+                        const os = tx.objectStore(storeName);
+                        const ms = tx.objectStore(BOOK_META_STORE);
+                        for (const k of victims) {
+                            os.delete(k);
+                            ms.delete(scope === 'extract' ? makeExtractMetaKey(k) : makeSearchMetaKey(k));
                         }
-                    }
-                };
-                tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-            });
-            await trimHalf(BOOK_SEARCH_STORE, 'search');
-            await trimHalf(BOOK_EXTRACT_STORE, 'extract');
+                        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+                    });
+                    return;
+                }
+                await new Promise((resolve) => {
+                    const tx = db.transaction([storeName, BOOK_META_STORE], 'readwrite');
+                    const os = tx.objectStore(storeName);
+                    const ms = tx.objectStore(BOOK_META_STORE);
+                    const idx = os.index('by_lastAccess');
+                    const keys = [];
+                    const req = idx.openKeyCursor(null, 'next');
+                    req.onsuccess = () => {
+                        const cur = req.result;
+                        if (cur) {
+                            keys.push(cur.primaryKey);
+                            cur.continue();
+                        } else {
+                            const cut = Math.ceil(keys.length / 2);
+                            for (let i = 0; i < cut; i++) {
+                                os.delete(keys[i]);
+                                ms.delete(scope === 'extract' ? makeExtractMetaKey(keys[i]) : makeSearchMetaKey(keys[i]));
+                            }
+                        }
+                    };
+                    tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+                });
+            };
+
+            await trimByMeta(BOOK_SEARCH_STORE, 'search', this._searchMeta);
+            await trimByMeta(BOOK_EXTRACT_STORE, 'extract', this._extractMeta);
             this._invalidateMeta();
             memSearchLRU.clear();
             this._broadcastSync({ type: 'CLEAR' });

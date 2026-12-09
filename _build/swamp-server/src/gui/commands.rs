@@ -516,6 +516,10 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             if g.apply_zip_bytes.is_empty() || g.apply_checked.is_empty() {
                 return;
             }
+            if g.mailbox.slot_flag(BusySlot::ApplyRollback).load(Ordering::SeqCst) {
+                g.state.logs.warn("[apply] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            }
             let selected: Vec<String> = g.apply_checked.iter().cloned().collect();
             let auto_bak = is_checked(g.hwnd_chk_apply_bak);
             let fix_enc = is_checked(g.hwnd_chk_apply_enc);
@@ -603,6 +607,10 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
                 Some(g.apply_diff_viewed.clone())
             };
 
+            let Some(_apply_guard) = g.mailbox.try_acquire_flag(BusySlot::ApplyRollback) else {
+                g.state.logs.warn("[apply] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            };
             let st = g.state.clone();
             let mailbox = g.mailbox.clone();
             let zname = g.apply_zip_name.clone();
@@ -610,6 +618,7 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             let more = is_checked(g.hwnd_chk_pack_more);
 
             std::thread::spawn(move || {
+                let _apply_guard = _apply_guard;
                 let apply_res = {
                     let _busy = st.runtime.begin_op();
                     pack_apply::execute_apply_zip(
@@ -674,6 +683,10 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             if g.downloads_checked.is_empty() {
                 return;
             }
+            if g.mailbox.slot_flag(BusySlot::DownloadsCleanup).load(Ordering::SeqCst) {
+                g.state.logs.warn("[downloads] 已有下载目录清理任务正在运行，请等待完成后重试");
+                return;
+            }
             let selected: Vec<String> = g.downloads_checked.iter().cloned().collect();
             let mut file_bytes = 0u64;
             let mut dir_cnt = 0usize;
@@ -707,9 +720,14 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             {
                 return;
             }
+            let Some(_dl_guard) = g.mailbox.try_acquire_flag(BusySlot::DownloadsCleanup) else {
+                g.state.logs.warn("[downloads] 已有下载目录清理任务正在运行，请等待完成后重试");
+                return;
+            };
             let st = g.state.clone();
             let mailbox = g.mailbox.clone();
             std::thread::spawn(move || {
+                let _dl_guard = _dl_guard;
                 let _busy = st.runtime.begin_op();
                 match pack_apply::delete_downloads_items(&selected) {
                     Ok((files, dirs, freed)) => {
@@ -734,6 +752,10 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             if g.backup_checked.is_empty() {
                 return;
             }
+            if g.mailbox.slot_flag(BusySlot::ApplyRollback).load(Ordering::SeqCst) {
+                g.state.logs.warn("[backup] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            }
             let selected: Vec<String> = g.backup_checked.iter().cloned().collect();
             let sel_bytes: u64 = g
                 .backup_items
@@ -756,9 +778,14 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             {
                 return;
             }
+            let Some(_bak_guard) = g.mailbox.try_acquire_flag(BusySlot::ApplyRollback) else {
+                g.state.logs.warn("[backup] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            };
             let st = g.state.clone();
             let mailbox = g.mailbox.clone();
             std::thread::spawn(move || {
+                let _bak_guard = _bak_guard;
                 let _busy = st.runtime.begin_op();
                 match pack_apply::delete_backup_items(&st.config, &selected) {
                     Ok((files, dirs, freed)) => {
@@ -780,6 +807,10 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             if idx < 0 || (idx as usize) >= g.backups.len() {
                 return;
             }
+            if g.mailbox.slot_flag(BusySlot::ApplyRollback).load(Ordering::SeqCst) {
+                g.state.logs.warn("[rollback] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            }
             let b = g.backups[idx as usize].clone();
             let msg_w = to_wide(&format!(
                 "将回滚到快照 {}：还原 {} 个已覆盖文件，并删除 {} 个新增文件。确认继续？",
@@ -795,10 +826,15 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             {
                 return;
             }
+            let Some(_rb_guard) = g.mailbox.try_acquire_flag(BusySlot::ApplyRollback) else {
+                g.state.logs.warn("[rollback] 已有回填、回滚或备份清理任务正在运行，请等待完成后重试");
+                return;
+            };
             let st = g.state.clone();
             let mailbox = g.mailbox.clone();
             let more = is_checked(g.hwnd_chk_pack_more);
             std::thread::spawn(move || {
+                let _rb_guard = _rb_guard;
                 let _busy = st.runtime.begin_op();
                 match pack_apply::rollback_apply_backup(&st.config, &b.name) {
                     Ok((restored, removed)) => {

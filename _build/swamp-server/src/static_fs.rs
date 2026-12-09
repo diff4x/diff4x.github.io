@@ -1,4 +1,4 @@
-//! 静态文件托管（单段 Byte Range、canonicalize 二次路径守卫与 SVG sandbox CSP）。
+//! 静态文件托管（单段 Byte Range、跨站子资源拦截、canonicalize 二次路径守卫与 SVG sandbox CSP）。
 
 use axum::{
     body::Body,
@@ -14,6 +14,30 @@ use tokio_util::io::ReaderStream;
 
 use crate::security::{validate_decoded_static_path, validate_static_request_path, AppState, RunMode};
 
+/// 本地 Serve 模式下拦截跨站非文档导航子资源请求（与 CORP 形成双重防 XSSI 拦截）
+pub(crate) fn is_blocked_cross_site_static_request(headers: &HeaderMap, mode: RunMode) -> bool {
+    if mode != RunMode::Serve {
+        return false;
+    }
+    let Some(sfs) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    if !sfs.trim().eq_ignore_ascii_case("cross-site") {
+        return false;
+    }
+    let is_doc_nav = headers
+        .get("sec-fetch-mode")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().eq_ignore_ascii_case("navigate"))
+        .unwrap_or(false)
+        && headers
+            .get("sec-fetch-dest")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().eq_ignore_ascii_case("document"))
+            .unwrap_or(false);
+    !is_doc_nav
+}
+
 pub async fn handle_static(
     State(state): State<Arc<AppState>>,
     method: Method,
@@ -22,6 +46,10 @@ pub async fn handle_static(
 ) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+
+    if is_blocked_cross_site_static_request(&req_headers, state.mode) {
+        return StatusCode::FORBIDDEN.into_response();
     }
 
     let segs = match validate_static_request_path(uri.path(), state.mode) {

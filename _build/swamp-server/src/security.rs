@@ -20,6 +20,8 @@ use crate::services::tasks::RuntimeStatus;
 
 pub const CSP_SERVE_HEADER_VALUE: &str = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';";
 pub const CSP_HEADER_VALUE: &str = "script-src 'self' 'wasm-unsafe-eval' https://giscus.app; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';";
+pub const CORP_HEADER_VALUE: &str = "same-origin";
+pub const AUTH_HANDOFF_CSP_HEADER_VALUE: &str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';";
 pub const SESSION_COOKIE_NAME: &str = "swamp_session";
 pub const CLIENT_HEADER_NAME: &str = "x-swamp-client";
 /// `/__auth/refresh` 物理确认续签端点的固定防 CSRF 标记头（`/__api/*` 则强制比对每会话随机 `AppState.client_key`）
@@ -416,6 +418,10 @@ pub async fn security_headers_middleware(
         header::REFERRER_POLICY,
         HeaderValue::from_static("strict-origin-when-cross-origin"),
     );
+    headers.insert(
+        HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static(CORP_HEADER_VALUE),
+    );
     if !headers.contains_key("content-security-policy") {
         let csp = match state.mode {
             RunMode::Serve => CSP_SERVE_HEADER_VALUE,
@@ -515,42 +521,6 @@ pub fn verify_api_auth(
         ));
     }
 
-    Ok(())
-}
-
-/// 受保护本地只读文件（如 `/_build/privy/txn.txt`）会话校验：Origin 白名单（若存在）+ Sec-Fetch-Site + HttpOnly 会话 Cookie
-pub fn verify_session_cookie_request(
-    headers: &HeaderMap,
-    allowed_origins: &[String],
-    expected_token: &str,
-) -> Result<(), (StatusCode, &'static str)> {
-    if let Some(origin) = headers
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.trim().to_ascii_lowercase())
-    {
-        if !allowed_origins.contains(&origin) {
-            return Err((StatusCode::FORBIDDEN, "禁止跨源或未授权 Origin 读取本地私密文件"));
-        }
-    }
-    if let Some(sfs) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
-        if !sfs.eq_ignore_ascii_case("same-origin") {
-            return Err((StatusCode::FORBIDDEN, "拒绝非同源请求读取本地私密文件"));
-        }
-    }
-    let Some(provided) = extract_session_cookie_from_headers(headers) else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "缺少本地会话 Cookie，请通过 Swamp 管理窗口点击 Open Site 后再访问",
-        ));
-    };
-    let eq: bool = provided.trim().as_bytes().ct_eq(expected_token.as_bytes()).into();
-    if !eq {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "本地会话已失效，请通过 Swamp 管理窗口点击 Open Site 同步会话",
-        ));
-    }
     Ok(())
 }
 
@@ -1232,20 +1202,44 @@ pub fn run_selftest_with_logger(logs: Option<&LogBus>) -> Result<(), String> {
         "serve-csp-blocks-giscus",
         !CSP_SERVE_HEADER_VALUE.contains("giscus.app") && CSP_HEADER_VALUE.contains("giscus.app"),
     );
-    let tok_demo = "deadbeef";
-    let mut txn_ok_hdrs = HeaderMap::new();
-    txn_ok_hdrs.insert(header::COOKIE, HeaderValue::from_str(&format!("{}={}", SESSION_COOKIE_NAME, tok_demo)).unwrap());
-    txn_ok_hdrs.insert(HeaderName::from_static("sec-fetch-site"), HeaderValue::from_static("same-origin"));
-    let mut txn_xsite_hdrs = txn_ok_hdrs.clone();
-    txn_xsite_hdrs.insert(HeaderName::from_static("sec-fetch-site"), HeaderValue::from_static("cross-site"));
-    let mut txn_bad_cookie_hdrs = HeaderMap::new();
-    txn_bad_cookie_hdrs.insert(header::COOKIE, HeaderValue::from_static("swamp_session=wrong"));
+    let mut xs_script_hdrs = HeaderMap::new();
+    xs_script_hdrs.insert(
+        HeaderName::from_static("sec-fetch-site"),
+        HeaderValue::from_static("cross-site"),
+    );
+    xs_script_hdrs.insert(
+        HeaderName::from_static("sec-fetch-mode"),
+        HeaderValue::from_static("no-cors"),
+    );
+    xs_script_hdrs.insert(
+        HeaderName::from_static("sec-fetch-dest"),
+        HeaderValue::from_static("script"),
+    );
+    let mut xs_nav_hdrs = HeaderMap::new();
+    xs_nav_hdrs.insert(
+        HeaderName::from_static("sec-fetch-site"),
+        HeaderValue::from_static("cross-site"),
+    );
+    xs_nav_hdrs.insert(
+        HeaderName::from_static("sec-fetch-mode"),
+        HeaderValue::from_static("navigate"),
+    );
+    xs_nav_hdrs.insert(
+        HeaderName::from_static("sec-fetch-dest"),
+        HeaderValue::from_static("document"),
+    );
+    let mut same_origin_hdrs = HeaderMap::new();
+    same_origin_hdrs.insert(
+        HeaderName::from_static("sec-fetch-site"),
+        HeaderValue::from_static("same-origin"),
+    );
     check(
-        "session-cookie-guard-verify",
-        verify_session_cookie_request(&txn_ok_hdrs, &origs, tok_demo).is_ok()
-            && verify_session_cookie_request(&HeaderMap::new(), &origs, tok_demo).err().map(|(s, _)| s) == Some(StatusCode::UNAUTHORIZED)
-            && verify_session_cookie_request(&txn_bad_cookie_hdrs, &origs, tok_demo).err().map(|(s, _)| s) == Some(StatusCode::UNAUTHORIZED)
-            && verify_session_cookie_request(&txn_xsite_hdrs, &origs, tok_demo).err().map(|(s, _)| s) == Some(StatusCode::FORBIDDEN),
+        "static-cross-site-guard",
+        CORP_HEADER_VALUE == "same-origin"
+            && crate::static_fs::is_blocked_cross_site_static_request(&xs_script_hdrs, RunMode::Serve)
+            && !crate::static_fs::is_blocked_cross_site_static_request(&xs_nav_hdrs, RunMode::Serve)
+            && !crate::static_fs::is_blocked_cross_site_static_request(&same_origin_hdrs, RunMode::Serve)
+            && !crate::static_fs::is_blocked_cross_site_static_request(&xs_script_hdrs, RunMode::Sim),
     );
 
     check(
@@ -1266,7 +1260,11 @@ pub fn run_selftest_with_logger(logs: Option<&LogBus>) -> Result<(), String> {
             && crate::services::pack_apply::is_site_code_rel("src/js/index.js")
             && crate::services::pack_apply::is_site_code_rel("src/tpl/txn_parser.html")
             && crate::services::pack_apply::is_site_code_rel("src/wasm/compute_intensive_task_processor.min.js")
-            && !crate::services::pack_apply::is_site_code_rel("src/js/data/lite_data.js")
+            && crate::services::pack_apply::is_site_code_rel("src/js/data/lite_data.js")
+            && crate::services::pack_apply::is_site_code_rel("src/third/pdfjs/web/viewer.mjs")
+            && crate::services::pack_apply::is_site_code_rel("src/third/bibi/presets/default.js")
+            && crate::services::pack_apply::is_site_code_rel("html/demo.html")
+            && !crate::services::pack_apply::is_site_code_rel("src/css/index.css")
             && !crate::services::pack_apply::is_site_code_rel("README.md")
             && !crate::services::pack_apply::is_site_code_rel("_build/swamp-server/src/main.rs"),
     );
@@ -1444,6 +1442,72 @@ pub fn run_selftest_with_logger(logs: Option<&LogBus>) -> Result<(), String> {
         "csp-no-unsafe-inline",
         !CSP_SERVE_HEADER_VALUE.contains("'unsafe-inline'")
             && !CSP_HEADER_VALUE.contains("'unsafe-inline'"),
+    );
+    check(
+        "auth-handoff-csp-no-unsafe-inline",
+        AUTH_HANDOFF_CSP_HEADER_VALUE.contains("script-src 'self'")
+            && !AUTH_HANDOFF_CSP_HEADER_VALUE.contains("script-src 'unsafe-inline'")
+            && AUTH_HANDOFF_CSP_HEADER_VALUE.contains("frame-ancestors 'none'"),
+    );
+    let pub_imgs: std::collections::HashSet<String> = [
+        "../gallery/img/used.webp",
+        "../gallery/img/idle_b.webp",
+        "../gallery/img/idle_a.webp",
+        "../gallery/album/x.webp",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    let used_imgs: std::collections::HashSet<String> =
+        ["../gallery/img/used.webp"].into_iter().map(String::from).collect();
+    let all_used_imgs: std::collections::HashSet<String> = [
+        "../gallery/img/used.webp",
+        "../gallery/img/idle_b.webp",
+        "../gallery/img/idle_a.webp",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    check(
+        "gen-idle-list-public-only",
+        crate::builder::generator::build_idle_image_list_text(&pub_imgs, &used_imgs).as_deref()
+            == Some("idle_a.webp\nidle_b.webp\n")
+            && crate::builder::generator::build_idle_image_list_text(&pub_imgs, &all_used_imgs)
+                .is_none(),
+    );
+    check(
+        "git-push-diff-filter",
+        gp_args_up.contains(&"--diff-filter=d")
+            && gp_args_rem.contains(&"--diff-filter=d")
+            && gp_args_local.contains(&"--diff-filter=d"),
+    );
+    check(
+        "keep-diary-category-chain",
+        crate::media::keep2html::is_diary_category("日记")
+            && crate::media::keep2html::is_diary_category("日记|2026")
+            && crate::media::keep2html::is_diary_category("私密 | 日记")
+            && !crate::media::keep2html::is_diary_category("日记本")
+            && !crate::media::keep2html::is_diary_category("技术"),
+    );
+    let mut webp_rec = std::collections::HashMap::new();
+    webp_rec.insert("shot.png".to_string(), "20261209120000.webp".to_string());
+    let webp_html = "说明 shot.png 与 ../gallery/img/shot.png\n外链 https://example.com/shot.png\n<code js>\nconst f = \"shot.png\";\n</code>\n收尾 SHOT.PNG";
+    let (webp_replaced, webp_changed) =
+        crate::media::webp::replace_html_image_refs(webp_html, &webp_rec);
+    check(
+        "webp-replace-html-refs",
+        webp_changed
+            && webp_replaced.contains("说明 20261209120000.webp 与 ../gallery/img/20261209120000.webp")
+            && webp_replaced.contains("https://example.com/shot.png")
+            && webp_replaced.contains("const f = \"shot.png\";")
+            && webp_replaced.ends_with("收尾 20261209120000.webp"),
+    );
+    check(
+        "pack-site-code-covers-third-data-html",
+        crate::services::pack_apply::requires_diff_review_rel("src/third/pdfjs/web/viewer.mjs")
+            && crate::services::pack_apply::requires_diff_review_rel("src/js/data/lite_data.js")
+            && crate::services::pack_apply::requires_diff_review_rel("html/note.html")
+            && !crate::services::pack_apply::requires_diff_review_rel("src/css/content.css"),
     );
 
     if fails > 0 {

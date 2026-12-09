@@ -146,7 +146,12 @@ const FX_KEY = 'fx_rates';
 let FX = { ...FX_PRESET };
 let fxMeta = { source: 'preset', approx: true };
 let fxLoaded = false;
-const cached = JSON.parse(localStorage.getItem(FX_KEY));
+let cached = null;
+try {
+  cached = JSON.parse(localStorage.getItem(FX_KEY));
+} catch (_) {
+  try { localStorage.removeItem(FX_KEY); } catch (__) { }
+}
 if (cached?.rates) {
   FX = cached.rates;
   fxMeta = { source: 'ls', approx: true };

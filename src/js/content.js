@@ -2,6 +2,16 @@
  * content.js —— HTML 正文页渲染、页内搜索高亮、代码编辑、灯箱、拼音摘抄与历史 Diff
  * 运行于 #content iframe，复用顶层 window.top.sharedWasm 与 SiteCore。
  */
+(function () {
+if (window.top === window.self) {
+    window.location.href = location.origin;
+    return;
+}
+if (window.parent !== window.top) {
+    window.top.location.href = location.origin;
+    return;
+}
+
 // 双语页草稿回填后恢复页内搜索高亮
 let _bilingualHlTimer = null;
 window.addEventListener('bilingual-draft-restored', () => {
@@ -19,12 +29,6 @@ window.addEventListener('bilingual-draft-restored', () => {
         }
     }, 150);
 });
-
-if (window.top === window.self) {
-    window.location.href = location.origin;
-} else if (window.parent !== window.top) {
-    window.top.location.href = location.origin;
-}
 
 if (window.top && window.top.VirtualCursor) {
     window.top.VirtualCursor.attach(window);
@@ -1726,11 +1730,17 @@ function postion_func() {
     let dirty = false;
     let scrollTimer = null;
 
+    const POSITIONS_MAX = 500;
     function flushPositions() {
         if (window._isBombing || (window.top && window.top._isBombing)) return;
         if (!dirty) return;
         const fresh = Object.assign({}, store.positions || {});
+        delete fresh[document.title];
         fresh[document.title] = latestScrollPos;
+        const keys = Object.keys(fresh);
+        if (keys.length > POSITIONS_MAX) {
+            keys.slice(0, keys.length - POSITIONS_MAX).forEach(k => delete fresh[k]);
+        }
         store.positions = fresh;
         dirty = false;
     }
@@ -1941,7 +1951,6 @@ function highlightCode(rawText, lang) {
 }
 
 function updateLineNumbers(el) {
-    const lineHeight = parseFloat(window.getComputedStyle(el).lineHeight);
     const lineCount = el.innerText.split('\n').length;
     const lines = Array.from({ length: lineCount }, (_, i) => (i + 1).toString().padStart(2, '0'));
     el.style.setProperty('--line-numbers', '"' + lines.join('.\\A ') + '.\\A"');
@@ -2642,3 +2651,4 @@ async function getTokensForSource(value, historyList) {
 
     return buildRenderedTokens(rawHtml);
 }
+})();

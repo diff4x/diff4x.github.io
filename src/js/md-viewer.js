@@ -254,7 +254,7 @@ function renderInline(raw, ctx) {
     out = escapeHtml(out);
 
     // 5. 图片 ![alt](url)
-    out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;))?\)/g, (_, alt, url, t1, t2) => {
+    out = out.replace(/!\[([^\]]*)\]\(((?:[^()\s]+|\([^()\s]*\))+)(?:\s+(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;))?\)/g, (_, alt, url, t1, t2) => {
         const safeSrc = sanitizeMdImageUrl(decodeBasicHtmlEntities(url), ctx.basePath);
         if (!safeSrc) return alt;
         const titleAttr = (t1 || t2) ? ` title="${t1 || t2}"` : '';
@@ -262,7 +262,7 @@ function renderInline(raw, ctx) {
     });
 
     // 6. 链接 [text](url)
-    out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;))?\)/g, (_, label, url, t1, t2) => {
+    out = out.replace(/\[([^\]]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)(?:\s+(?:&quot;([^&]*)&quot;|&#39;([^&]*)&#39;))?\)/g, (_, label, url, t1, t2) => {
         const safeHref = sanitizeMdLinkUrl(decodeBasicHtmlEntities(url), ctx.basePath);
         const inner = applyInlineEmphasis(label);
         if (!safeHref) return inner;

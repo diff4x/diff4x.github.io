@@ -2,11 +2,11 @@
  * sw.js —— 站点 Service Worker（离线缓存、增量更新、历史快照留档与版本防撕裂）
  * 运行于 ServiceWorkerGlobalScope；位于仓库根目录，由 gen 原地更新版本号与仿真端口。
  */
-importScripts('/src/js/core-list.js?v=1796755280926');
+importScripts('/src/js/core-list.js?v=1796860024345');
 const _scMeta = typeof FILE_MANIFEST === 'object' && FILE_MANIFEST && FILE_MANIFEST['/src/js/site-core.js'];
 importScripts('/src/js/site-core.js' + (_scMeta && _scMeta.hash ? ('?v=' + _scMeta.hash) : ''));
 
-self.SW_VERSION = '1796755280926';
+self.SW_VERSION = '1796860024345';
 
 // 缓存桶与环境标识
 const CACHE_NAME_CORE = 'core-cache-' + BUILD_VERSION;
@@ -44,6 +44,7 @@ const CRITICAL_URLS = new Set([
 
 // 运行态句柄
 const inFlightRequests = new Map();
+const mediaCacheInFlight = new Set();
 let mainDbOpenPromise = null;
 
 
@@ -160,6 +161,74 @@ async function fetchWithLock(request, options = {}) {
 async function compressText(text) {
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// --- 音视频 Range 切片响应与后台整文件离线缓存 ---
+
+function parseSingleByteRange(rangeHeader, totalSize) {
+    if (!rangeHeader || !Number.isFinite(totalSize) || totalSize <= 0) return null;
+    const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (!m) return null;
+    const [, startStr, endStr] = m;
+    let start, end;
+    if (startStr === '' && endStr === '') return null;
+    if (startStr === '') {
+        const suffix = Number(endStr);
+        if (!Number.isFinite(suffix) || suffix <= 0) return null;
+        start = Math.max(0, totalSize - suffix);
+        end = totalSize - 1;
+    } else {
+        start = Number(startStr);
+        end = endStr === '' ? totalSize - 1 : Math.min(Number(endStr), totalSize - 1);
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || start > end) {
+        return { invalid: true, total: totalSize };
+    }
+    return { invalid: false, start, end, total: totalSize };
+}
+
+async function buildRangeResponseFromFull(fullResponse, rangeHeader) {
+    const blob = await fullResponse.blob();
+    const total = blob.size;
+    const parsed = parseSingleByteRange(rangeHeader, total);
+    if (!parsed) return fullResponse;
+    if (parsed.invalid) {
+        return new Response('', {
+            status: 416,
+            statusText: 'Range Not Satisfiable',
+            headers: { 'Content-Range': `bytes */${total}` }
+        });
+    }
+    const contentType = fullResponse.headers.get('content-type') || blob.type || 'application/octet-stream';
+    const chunk = blob.slice(parsed.start, parsed.end + 1, contentType);
+    return new Response(chunk, {
+        status: 206,
+        statusText: 'Partial Content',
+        headers: {
+            'Content-Type': contentType,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${parsed.start}-${parsed.end}/${total}`,
+            'Content-Length': String(parsed.end - parsed.start + 1)
+        }
+    });
+}
+
+async function cacheFullMediaInBackground(mediaUrl) {
+    if (mediaCacheInFlight.has(mediaUrl)) return;
+    mediaCacheInFlight.add(mediaUrl);
+    try {
+        const cache = await caches.open(CACHE_NAME_MEDIA);
+        const existing = await cache.match(mediaUrl);
+        if (existing && existing.status === 200) return;
+        const fullRes = await fetch(new Request(mediaUrl, { method: 'GET' }));
+        if (fullRes && fullRes.status === 200) {
+            await cache.put(mediaUrl, fullRes);
+        }
+    } catch (err) {
+        console.warn('[SW] 后台缓存音视频失败:', mediaUrl, err);
+    } finally {
+        mediaCacheInFlight.delete(mediaUrl);
+    }
 }
 
 
@@ -704,25 +773,42 @@ self.addEventListener('fetch', event => {
         url.pathname.includes('/third/pdfjs/web/images/') ||
         url.pathname.match(/\.(woff|woff2|eot|ttf|svg)$/)
     ) {
+        const isAudioOrVideo = url.pathname.startsWith('/audio/') || url.pathname.startsWith('/video/');
+        const mediaCacheKey = url.href;
         if (event.request.headers.has('range')) {
-            event.respondWith(
-                fetch(event.request).catch(async () => {
-                    const cache = await caches.open(CACHE_NAME_MEDIA);
+            const rangeHeader = event.request.headers.get('range');
+            event.respondWith((async () => {
+                const cache = await caches.open(CACHE_NAME_MEDIA);
+                const cachedFull = await cache.match(mediaCacheKey);
+                if (cachedFull && cachedFull.status === 200) {
+                    return buildRangeResponseFromFull(cachedFull, rangeHeader);
+                }
+                if (isAudioOrVideo) {
+                    event.waitUntil(cacheFullMediaInBackground(mediaCacheKey));
+                }
+                try {
+                    return await fetch(event.request);
+                } catch (_) {
+                    const retryCached = await cache.match(mediaCacheKey);
+                    if (retryCached && retryCached.status === 200) {
+                        return buildRangeResponseFromFull(retryCached, rangeHeader);
+                    }
                     return (await cache.match(event.request)) || new Response('', { status: 503 });
-                })
-            );
+                }
+            })());
             return;
         }
         const isFontAsset = /\.(?:woff2?|eot|ttf)$/i.test(url.pathname);
         event.respondWith(
             caches.open(CACHE_NAME_MEDIA).then(async (cache) => {
-                const cached = await cache.match(event.request);
+                const cacheKey = isAudioOrVideo ? mediaCacheKey : event.request;
+                const cached = await cache.match(cacheKey);
                 if (cached) return cached;
                 const response = isFontAsset
                     ? await fetchWithLock(event.request)
                     : await fetch(event.request);
                 if (response && response.status === 200) {
-                    cache.put(event.request, response.clone()).then(() => {
+                    cache.put(cacheKey, response.clone()).then(() => {
                         if (isFontAsset && url.pathname.startsWith('/src/css/font/') && url.search) {
                             cache.keys().then(keys => {
                                 for (const k of keys) {
@@ -735,7 +821,7 @@ self.addEventListener('fetch', event => {
                                 }
                             }).catch(() => { });
                         }
-                    });
+                    }).catch(() => { });
                 }
                 return response;
             })

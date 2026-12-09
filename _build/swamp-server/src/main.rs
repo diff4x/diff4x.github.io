@@ -41,7 +41,7 @@ use crate::media::webp::{run_webp_batch, WebpOptions};
 use crate::security::{
     api_auth_middleware, build_allowed_hosts, build_allowed_origins, build_session_cookie_header,
     generate_token_hex, host_guard_middleware, run_selftest, security_headers_middleware, AppState,
-    AuthCodeStore, RunMode, CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE,
+    AuthCodeStore, RunMode, AUTH_HANDOFF_CSP_HEADER_VALUE, CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE,
 };
 use crate::services::log_bus::LogBus;
 use crate::services::tasks::{spawn_background_monitors, RuntimeStatus};
@@ -423,45 +423,13 @@ async fn auth_handoff(
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="swamp-client-key" content="__SWAMP_CLIENT_KEY__">
   <title>Swamp 本地会话同步</title>
   <style>body{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;background:#f8fafc;color:#334155;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-size:15px}a{color:#2563eb}</style>
 </head>
 <body>
   <div id="msg">正在同步本地会话...</div>
-  <script>
-    (async function () {
-      var ck = "__SWAMP_CLIENT_KEY__";
-      try { localStorage.removeItem('__swamp_local_token__'); } catch (_) {}
-      try { if (/^[0-9a-f]{64}$/i.test(ck)) sessionStorage.setItem('__swamp_client_key__', ck); } catch (_) {}
-      try {
-        if (/^[0-9a-f]{64}$/i.test(ck) && typeof BroadcastChannel !== 'undefined') {
-          var bc = new BroadcastChannel('swamp_auth_sync');
-          bc.postMessage({ type: 'CLIENT_KEY', key: ck });
-          bc.close();
-        }
-      } catch (_) {}
-      try { history.replaceState(null, '', '/__auth'); } catch (_) {}
-      var hasExisting = false;
-      try {
-        if (navigator.locks && typeof navigator.locks.query === 'function') {
-          var st = await navigator.locks.query();
-          if (st && Array.isArray(st.held)) {
-            hasExisting = st.held.some(function (l) { return l && l.name === 'swamp_main_tab'; });
-          }
-        }
-      } catch (_) {}
-      if (hasExisting) {
-        document.getElementById('msg').textContent = '本地会话已同步，正在关闭此页面...';
-        try { window.close(); } catch (_) {}
-        setTimeout(function () { try { window.close(); } catch (_) {} }, 80);
-        setTimeout(function () {
-          document.getElementById('msg').innerHTML = '本地会话已同步，切回原标签页即可继续使用（<a href="/">或打开主页</a>）。';
-        }, 320);
-      } else {
-        location.replace('/');
-      }
-    })();
-  </script>
+  <script src="/__auth/handoff.js"></script>
 </body>
 </html>"#;
 
@@ -505,10 +473,62 @@ async fn auth_handoff(
     }
     headers.insert(
         HeaderName::from_static("content-security-policy"),
-        HeaderValue::from_static(
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
-        ),
+        HeaderValue::from_static(AUTH_HANDOFF_CSP_HEADER_VALUE),
     );
+    resp
+}
+
+/// `/__auth` 过渡页外置脚本：零 `script-src 'unsafe-inline'`，从 `<meta name="swamp-client-key">` 读取会话密钥并同步
+async fn auth_handoff_js() -> Response {
+    const HANDOFF_JS: &str = r#"(async function () {
+  var meta = document.querySelector('meta[name="swamp-client-key"]');
+  var ck = meta ? String(meta.getAttribute('content') || '').trim() : '';
+  if (meta) { try { meta.remove(); } catch (_) {} }
+  try { localStorage.removeItem('__swamp_local_token__'); } catch (_) {}
+  try { if (/^[0-9a-f]{64}$/i.test(ck)) sessionStorage.setItem('__swamp_client_key__', ck); } catch (_) {}
+  try {
+    if (/^[0-9a-f]{64}$/i.test(ck) && typeof BroadcastChannel !== 'undefined') {
+      var bc = new BroadcastChannel('swamp_auth_sync');
+      bc.postMessage({ type: 'CLIENT_KEY', key: ck });
+      bc.close();
+    }
+  } catch (_) {}
+  try { history.replaceState(null, '', '/__auth'); } catch (_) {}
+  var hasExisting = false;
+  try {
+    if (navigator.locks && typeof navigator.locks.query === 'function') {
+      var st = await navigator.locks.query();
+      if (st && Array.isArray(st.held)) {
+        hasExisting = st.held.some(function (l) { return l && l.name === 'swamp_main_tab'; });
+      }
+    }
+  } catch (_) {}
+  if (hasExisting) {
+    var msgEl = document.getElementById('msg');
+    if (msgEl) msgEl.textContent = '本地会话已同步，正在关闭此页面...';
+    try { window.close(); } catch (_) {}
+    setTimeout(function () { try { window.close(); } catch (_) {} }, 80);
+    setTimeout(function () {
+      if (!msgEl) return;
+      msgEl.textContent = '本地会话已同步，切回原标签页即可继续使用（';
+      var a = document.createElement('a');
+      a.href = '/';
+      a.textContent = '或打开主页';
+      msgEl.appendChild(a);
+      msgEl.appendChild(document.createTextNode('）。'));
+    }, 320);
+  } else {
+    location.replace('/');
+  }
+})();
+"#;
+    let mut resp = HANDOFF_JS.into_response();
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/javascript; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
 
@@ -691,6 +711,7 @@ fn build_router(mode: RunMode, state: Arc<AppState>) -> Router {
 
             Router::new()
                 .route("/__auth", get(auth_handoff))
+                .route("/__auth/handoff.js", get(auth_handoff_js))
                 .route("/__auth/refresh", post(api_auth_refresh))
                 .route("/__oauth/callback", get(oauth_callback))
                 .nest("/__api", api_router)

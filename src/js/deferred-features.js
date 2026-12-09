@@ -747,11 +747,17 @@ export function bomb(ctx) {
                     await takeSnapFn(false);
                     savedSnapStr = sessionStorage.getItem('ss_restore_strict');
                 }
+                const savedClientKey = store.online_flag === "0"
+                    ? (() => { try { return sessionStorage.getItem('__swamp_client_key__'); } catch (_) { return null; } })()
+                    : null;
                 const backupData = await collectBackupData(ctx, selections);
                 await doWipe();
                 await restoreData(backupData, selections);
                 if (savedSnapStr) {
                     try { sessionStorage.setItem('ss_restore_strict', savedSnapStr); } catch (_) { }
+                }
+                if (savedClientKey) {
+                    try { sessionStorage.setItem('__swamp_client_key__', savedClientKey); } catch (_) { }
                 }
                 window.location.reload();
             };

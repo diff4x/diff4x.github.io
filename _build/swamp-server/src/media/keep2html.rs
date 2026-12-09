@@ -25,6 +25,11 @@ static IMG_SEQ: AtomicU64 = AtomicU64::new(0);
 const MAX_KEEP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_KEEP_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
+/// 判定 Keep 分类链是否包含“日记”分段（支持单级 `日记` 与多级 `日记|2026`、`私密|日记`）
+pub(crate) fn is_diary_category(category: &str) -> bool {
+    category.split('|').any(|seg| seg.trim() == "日记")
+}
+
 pub(crate) fn normalize_keep_html_title(title: &str, is_diary: bool) -> String {
     let trimmed = title.trim();
     if is_diary && !trimmed.starts_with("__") {
@@ -423,7 +428,7 @@ pub fn run_keep2html(cfg: &ServerConfig, opts: KeepOptions) -> Result<KeepSummar
                 continue;
             }
 
-            let is_diary = cat == "日记";
+            let is_diary = is_diary_category(&cat);
             let raw_article_title = root
                 .get("title")
                 .and_then(|v| v.as_str())
@@ -529,7 +534,7 @@ pub fn run_keep2html(cfg: &ServerConfig, opts: KeepOptions) -> Result<KeepSummar
         }
         notes.sort_by_key(|(usec, _, _)| *usec);
 
-        let is_diary = category == "日记";
+        let is_diary = is_diary_category(&category);
         let target_img_dir = if is_diary {
             cfg.gallery_dir.join("diary")
         } else {

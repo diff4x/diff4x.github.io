@@ -30,6 +30,7 @@ let commentCounts = {};
 let audioPlayState = { active: false, playing: false, path: "" };
 let audioWaveEl = null;
 let audioWaveHost = null;
+let latestValidCatalogPaths = null;
 
 window.childId = childId;
 const store = createStore({ last_li_a: [], pinned_history: [] });
@@ -186,6 +187,12 @@ function buildCatalogFromLiteData(data) {
         renderStructuredTree(branch, container, key, pathPrefixes[key]);
     });
 
+    const validPaths = collectValidCatalogPaths(containers);
+    if (validPaths.size > 0) {
+        latestValidCatalogPaths = validPaths;
+        pruneDeadHistoryEntries(validPaths);
+    }
+
     document.body.style.opacity = 1;
     document.body.style.transition = "opacity 0.3s ease";
 
@@ -203,6 +210,11 @@ function buildCatalogFromLiteData(data) {
         mark();
     } else if (window._markSystemReady) {
         attachMarkButtonsToDOM();
+        if (validPaths.size > 0 && window.MarkSystem && typeof window.MarkSystem.prune === "function") {
+            window.MarkSystem.prune(validPaths).catch(err => {
+                console.warn("[Side] 清理失效标记失败:", err);
+            });
+        }
     }
     if (!window._menuSystemBound) { menu(); window._menuSystemBound = true; }
 
@@ -215,6 +227,71 @@ function buildCatalogFromLiteData(data) {
             syncAudioWaveIndicator();
         }
     } catch {}
+}
+
+function collectValidCatalogPaths(containers) {
+    const valid = new Set();
+    Object.values(containers).forEach(container => {
+        if (!container) return;
+        container.querySelectorAll("a[data-path]").forEach(a => {
+            const p = a.dataset.path;
+            if (p) valid.add(p);
+        });
+    });
+    return valid;
+}
+
+function pruneDeadHistoryEntries(validPaths) {
+    if (!(validPaths instanceof Set) || validPaths.size === 0) return;
+    if (window._isBombing || (window.top && window.top._isBombing)) return;
+
+    let removedHistory = 0;
+    let removedPinned = 0;
+
+    const rawHistory = store.last_li_a;
+    if (Array.isArray(rawHistory)) {
+        const seen = new Set();
+        const nextHistory = [];
+        for (const p of rawHistory) {
+            if (typeof p === "string" && p && validPaths.has(p) && !seen.has(p)) {
+                seen.add(p);
+                nextHistory.push(p);
+                if (nextHistory.length >= HISTORY_MAX) break;
+            }
+        }
+        if (nextHistory.length !== rawHistory.length || nextHistory.some((p, i) => p !== rawHistory[i])) {
+            removedHistory = Math.max(0, rawHistory.length - nextHistory.length);
+            store.last_li_a = nextHistory;
+        }
+    } else if (typeof rawHistory === "string" && rawHistory && !validPaths.has(rawHistory)) {
+        removedHistory = 1;
+        store.last_li_a = [];
+    }
+
+    const rawPinned = store.pinned_history;
+    if (Array.isArray(rawPinned)) {
+        const seen = new Set();
+        const nextPinned = [];
+        for (const p of rawPinned) {
+            if (typeof p === "string" && p && validPaths.has(p) && !seen.has(p)) {
+                seen.add(p);
+                nextPinned.push(p);
+                if (nextPinned.length >= PINNED_HISTORY_MAX) break;
+            }
+        }
+        if (nextPinned.length !== rawPinned.length || nextPinned.some((p, i) => p !== rawPinned[i])) {
+            removedPinned = Math.max(0, rawPinned.length - nextPinned.length);
+            store.pinned_history = nextPinned;
+        }
+    }
+
+    if (removedHistory > 0 || removedPinned > 0) {
+        console.log(`[Side] 目录重建自动清理死链: history=${removedHistory}, pinned=${removedPinned}`);
+        const historyList = document.querySelector("#historyWrapper .history-list");
+        if (historyList && historyList.style.display && historyList.style.display !== "none") {
+            renderHistoryList(historyList, { preserveScroll: true });
+        }
+    }
 }
 
 function renderStructuredTree(node, container, type, pathPrefix) {
@@ -401,6 +478,33 @@ async function mark() {
             });
         },
 
+        async prune(validPaths) {
+            if (!(validPaths instanceof Set) || validPaths.size === 0) return 0;
+            if (window._isBombing || (window.top && window.top._isBombing)) return 0;
+            const deadUrls = [];
+            for (const url of this.urls) {
+                if (typeof url !== "string" || !validPaths.has(url)) {
+                    deadUrls.push(url);
+                }
+            }
+            if (deadUrls.length === 0) return 0;
+            const db = await this.ensureDB();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(this.storeName, "readwrite");
+                const os = tx.objectStore(this.storeName);
+                deadUrls.forEach(url => os.delete(url));
+                tx.oncomplete = () => {
+                    deadUrls.forEach(url => this.urls.delete(url));
+                    resolve();
+                };
+                tx.onerror = () => reject(tx.error);
+                tx.onabort = () => reject(tx.error || new Error("MarkSystem prune aborted"));
+            });
+            this.restoreDOM();
+            console.log(`[Side] 目录重建自动清理失效标记: marks=${deadUrls.length}`);
+            return deadUrls.length;
+        },
+
         restoreDOM() {
             document.querySelectorAll("a[data-path]").forEach(a => {
                 const path = a.dataset.path;
@@ -415,6 +519,13 @@ async function mark() {
 
     window.MarkSystem = markSystem;
     await markSystem.init();
+    if (latestValidCatalogPaths && latestValidCatalogPaths.size > 0) {
+        try {
+            await markSystem.prune(latestValidCatalogPaths);
+        } catch (err) {
+            console.warn("[Side] 初始化清理失效标记失败:", err);
+        }
+    }
     window._markSystemReady = true;
     attachMarkButtonsToDOM();
 }

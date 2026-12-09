@@ -2,11 +2,12 @@
 
 use chrono::Local;
 use image::imageops::FilterType;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::api_files::{write_atomic, write_bytes_atomic};
@@ -100,6 +101,82 @@ pub fn encode_image_to_webp(
     write_bytes_atomic(dst_path, bytes)
         .map_err(|e| format!("写入 WebP 失败 ({}): {}", dst_path.display(), e))?;
     Ok(bytes.len() as u64)
+}
+
+/// 安全替换 HTML 笔记中的站内图片引用：跳过 `<code>...</code>` 块，且不改写 `http(s)://` 等外链 URL
+pub(crate) fn replace_html_image_refs(
+    text: &str,
+    records: &HashMap<String, String>,
+) -> (String, bool) {
+    if records.is_empty() || text.is_empty() {
+        return (text.to_string(), false);
+    }
+    static CODE_OPEN_RE: OnceLock<Regex> = OnceLock::new();
+    static CODE_CLOSE_RE: OnceLock<Regex> = OnceLock::new();
+    static IMG_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+
+    let code_open_re = CODE_OPEN_RE.get_or_init(|| Regex::new(r"(?i)<code\b").unwrap());
+    let code_close_re = CODE_CLOSE_RE.get_or_init(|| Regex::new(r"(?i)</code\s*>").unwrap());
+    let img_re = IMG_TOKEN_RE.get_or_init(|| {
+        Regex::new(r#"(?i)([^\s"'<>]+\.(?:jpg|jpeg|png|webp|gif))"#).unwrap()
+    });
+
+    let lower_records: HashMap<String, &str> = records
+        .iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.as_str()))
+        .collect();
+
+    let mut out = String::with_capacity(text.len());
+    let mut changed = false;
+    let mut in_code_block = false;
+
+    for raw_line in text.split_inclusive('\n') {
+        let opens_code = code_open_re.is_match(raw_line);
+        let closes_code = code_close_re.is_match(raw_line);
+        let skip_line = in_code_block || opens_code;
+        if opens_code && !closes_code {
+            in_code_block = true;
+        } else if closes_code {
+            in_code_block = false;
+        }
+
+        if skip_line {
+            out.push_str(raw_line);
+            continue;
+        }
+
+        let mut last = 0usize;
+        for m in img_re.find_iter(raw_line) {
+            let tok = m.as_str();
+            if tok.contains(':') {
+                continue;
+            }
+            let slash = tok.replace('\\', "/");
+            let (prefix, fname) = match slash.rfind('/') {
+                Some(idx) => {
+                    let dir = &slash[..=idx];
+                    let valid_rel = dir.starts_with("../gallery/")
+                        || dir.starts_with("/gallery/")
+                        || dir.starts_with("gallery/");
+                    if !valid_rel {
+                        continue;
+                    }
+                    (&tok[..=idx], &tok[idx + 1..])
+                }
+                None => ("", tok),
+            };
+            if let Some(&new_name) = lower_records.get(&fname.to_ascii_lowercase()) {
+                out.push_str(&raw_line[last..m.start()]);
+                out.push_str(prefix);
+                out.push_str(new_name);
+                last = m.end();
+                changed = true;
+            }
+        }
+        out.push_str(&raw_line[last..]);
+    }
+
+    (out, changed)
 }
 
 pub fn run_webp_batch(cfg: &ServerConfig, opts: WebpOptions) -> Result<WebpSummary, String> {
@@ -200,21 +277,6 @@ pub fn run_webp_batch(cfg: &ServerConfig, opts: WebpOptions) -> Result<WebpSumma
             .filter_map(|p| Regex::new(p).ok())
             .collect();
 
-        let compiled_reps: Vec<(Regex, String)> = records
-            .iter()
-            .filter_map(|(old_name, new_name)| {
-                let pat = format!(
-                    r"(^|[^A-Za-z0-9_.\-])({})($|[^A-Za-z0-9_.\-])",
-                    regex::escape(old_name)
-                );
-                RegexBuilder::new(&pat)
-                    .case_insensitive(true)
-                    .build()
-                    .ok()
-                    .map(|re| (re, new_name.clone()))
-            })
-            .collect();
-
         let mut pending_rewrites: Vec<(PathBuf, String, String, bool)> = Vec::new();
         if let Ok(rd) = fs::read_dir(&cfg.html_dir) {
             let mut html_paths: Vec<PathBuf> = rd
@@ -234,15 +296,8 @@ pub fn run_webp_batch(cfg: &ServerConfig, opts: WebpOptions) -> Result<WebpSumma
                 }
                 if let Ok(raw) = fs::read_to_string(&hp) {
                     let has_bom = raw.starts_with('\u{FEFF}');
-                    let mut text = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw).to_string();
-                    let mut changed = false;
-                    for (re, new_name) in &compiled_reps {
-                        if re.is_match(&text) {
-                            let rep = format!("${{1}}{}${{3}}", new_name);
-                            text = re.replace_all(&text, rep.as_str()).into_owned();
-                            changed = true;
-                        }
-                    }
+                    let clean = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
+                    let (text, changed) = replace_html_image_refs(clean, &records);
                     if changed {
                         pending_rewrites.push((hp, fname, text, has_bom));
                     }

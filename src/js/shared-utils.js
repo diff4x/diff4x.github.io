@@ -122,7 +122,7 @@ export function makeDraggable(popupSelector, headerSelector) {
         popup.style.position = 'absolute';
         popup.style.margin = '0';
         popup.style.transform = 'translateX(0)';
-        header.style.cursor = 'moving';
+        header.style.cursor = 'grabbing';
         e.preventDefault();
     });
 

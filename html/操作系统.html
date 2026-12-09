@@ -139,13 +139,36 @@ https://cloud.digitalocean.com/droplets
     Disk: SSD 10 GB
 Debian 13, 美国旧金山, 延迟约300ms, 费用约$4/月, 包含500G出站流量
 没有关联云端防火墙时不需要配置端口放行, 服务器内部放行即可
-生成公私钥, 创建droplets时带上公钥
+创建droplets时带上公钥
 
 ### install.sh
 https://github.com/diff4x/toolkit/blob/main/xray/install.sh
 
 <code sh>
-sudo bash install.sh
+# Ubuntu 创建公私钥, 登陆远程终端
+ssh-keygen -t ed25519
+ls -la ~/.ssh
+cat ~/.ssh/id_ed25519.pub
+ssh root@Droplet公网IP
+# 确认指纹
+
+# 本地 wsl 上传脚本
+scp "/mnt/d/Dropbox/toolkit/xray/install.sh" root@Droplet公网IP:/root/
+
+# 掌机 termux 中不需要手动执行 mount 命令，直接使用内置的 termux-setup-storage 命令完成授权，之后自动将手机的下载目录软链接到 ~/storage/downloads
+termux-setup-storage
+ls -la ~/storage/downloads/
+scp "~/storage/downloads/test.txt" root@Droplet公网IP:/root/
+# 含空格时的三种写法
+~/storage/downloads/my test.txt
+~/storage/downloads/my\ test.txt
+"$HOME/storage/downloads/my test.txt"
+# 错误写法, 双引号会阻止系统解析 ~
+"~/storage/downloads/my test.txt"
+
+# 远程终端执行
+ssh root@Droplet公网IP
+bash /root/install.sh
 </code>
 
 ### 客户端

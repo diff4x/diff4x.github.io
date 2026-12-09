@@ -31,6 +31,7 @@ let messageQueue = [];
 let pendingSearch = null;
 let lastSavedKw = "";
 let latestToken = 0;
+let latestCommentSeq = 0;
 let sliceDocs = 256;
 let commentSliceDocs = 128;
 const yieldWaiters = [];
@@ -192,20 +193,23 @@ async function scanAll(token, prepare, scan, getGen = () => dataGen) {
 }
 
 async function runCommentSearch(token, searchKeywords, noise) {
-    if (token !== undefined && token !== latestToken) return null;
+    if (token !== undefined && token !== latestToken) return { status: 'aborted' };
+    const mySeq = ++latestCommentSeq;
 
     for (; ;) {
         const gen = commentGen;
-        if (token !== undefined && token !== latestToken) return null;
+        if (token !== undefined && token !== latestToken) return { status: 'aborted' };
+        if (mySeq !== latestCommentSeq) return { status: 'preempted' };
         if (!prepare_comment_search(searchKeywords, noise)) {
-            return [];
+            return { status: 'ok', hits: [] };
         }
         const total = comment_doc_count();
         const hits = [];
         let restart = false;
 
         for (let from = 0; from < total;) {
-            if (token !== undefined && token !== latestToken) return null;
+            if (token !== undefined && token !== latestToken) return { status: 'aborted' };
+            if (mySeq !== latestCommentSeq) return { status: 'preempted' };
             if (gen !== commentGen) {
                 restart = true;
                 break;
@@ -223,11 +227,12 @@ async function runCommentSearch(token, searchKeywords, noise) {
 
             if (from < total) await yieldToQueue();
         }
+        if (token !== undefined && token !== latestToken) return { status: 'aborted' };
+        if (mySeq !== latestCommentSeq) return { status: 'preempted' };
         if (restart || gen !== commentGen) continue;
-        if (token !== undefined && token !== latestToken) return null;
 
         hits.sort(compareCommentHits);
-        return hits;
+        return { status: 'ok', hits };
     }
 }
 
@@ -249,11 +254,11 @@ async function runSearch(payload) {
     );
     if (results === null) return;
 
-    let commentHits = [];
+    let commentHits;
     try {
         const ch = await runCommentSearch(token, searchKeywords, noise);
-        if (ch === null) return;
-        commentHits = ch;
+        if (ch.status === 'aborted') return;
+        if (ch.status === 'ok') commentHits = ch.hits;
     } catch (err) {
         console.error("[Worker] 评论搜索失败:", err);
     }
@@ -415,14 +420,14 @@ function processMessage(data) {
             const token = payload.token;
             const noise = payload.noise !== undefined ? payload.noise : 5;
             const searchKeywords = resolvePayloadTermSpecs(payload);
-            runCommentSearch(token, searchKeywords, noise).then(hits => {
-                if (hits === null) return;
+            runCommentSearch(token, searchKeywords, noise).then(res => {
+                if (!res || res.status !== 'ok') return;
                 if (token !== undefined && token !== latestToken) return;
                 self.postMessage({
                     type: 'COMMENT_HITS',
                     keyword: payload.keyword,
                     token,
-                    commentHits: hits
+                    commentHits: res.hits
                 });
             }).catch(err => {
                 console.error("[Worker] 评论搜索失败:", err);
