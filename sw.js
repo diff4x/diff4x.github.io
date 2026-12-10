@@ -2,11 +2,11 @@
  * sw.js —— 站点 Service Worker（离线缓存、增量更新、历史快照留档与版本防撕裂）
  * 运行于 ServiceWorkerGlobalScope；位于仓库根目录，由 gen 原地更新版本号与仿真端口。
  */
-importScripts('/src/js/core-list.js?v=1796860024345');
+importScripts('/src/js/core-list.js?v=1796888587743');
 const _scMeta = typeof FILE_MANIFEST === 'object' && FILE_MANIFEST && FILE_MANIFEST['/src/js/site-core.js'];
 importScripts('/src/js/site-core.js' + (_scMeta && _scMeta.hash ? ('?v=' + _scMeta.hash) : ''));
 
-self.SW_VERSION = '1796860024345';
+self.SW_VERSION = '1796888587743';
 
 // 缓存桶与环境标识
 const CACHE_NAME_CORE = 'core-cache-' + BUILD_VERSION;

@@ -413,8 +413,8 @@ fn session_cookie_json_ok(token: &str, client_key: &str) -> Response {
     resp
 }
 
-/// 轻量会话同步页：校验并消费一次性 ?code=... 引导码，下发 HttpOnly; SameSite=Strict 会话 Cookie；
-/// 通过 Web Locks API 检测是否已有打开的主页标签页，有则秒关过渡页不重复开窗，无则跳转首页。
+/// 轻量会话同步页：校验并消费一次性 ?code=... 引导码，下发 HttpOnly; SameSite=Strict 会话 Cookie，
+/// 并在 `<meta name="swamp-client-key">` 写入每会话随机 clientKey，由外置 `/__auth/handoff.js` 同步至 sessionStorage 与 BroadcastChannel。
 async fn auth_handoff(
     State(state): State<Arc<AppState>>,
     Query(q): Query<AuthQuery>,
@@ -532,8 +532,8 @@ async fn auth_handoff_js() -> Response {
     resp
 }
 
-/// 401 自动续签兜底端点：严格校核同源 Origin + Sec-Fetch-Site + X-Swamp-Client + JSON Content-Type，
-/// 单飞弹出本机 Win32 物理确认框（拒绝后 10s 冷却防轰炸），确认后仅通过 Set-Cookie 下发 HttpOnly 会话 Cookie。
+/// 401 自动续签兜底端点：校核同源 Origin + Sec-Fetch-Site + 固定防 CSRF 头 X-Swamp-Client: 1 + JSON Content-Type，
+/// 单飞弹出本机 Win32 物理确认框（拒绝后 10s 冷却防轰炸），确认后通过 Set-Cookie 下发 HttpOnly 会话 Cookie 并在 JSON 响应体返回当前 clientKey。
 async fn api_auth_refresh(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

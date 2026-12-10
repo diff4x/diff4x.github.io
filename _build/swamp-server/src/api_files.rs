@@ -1,3 +1,5 @@
+//! 本地写盘 API：原子覆写已有双语 HTML 页面与书签增删改。
+
 use axum::{
     extract::State,
     http::StatusCode,

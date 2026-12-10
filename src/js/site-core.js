@@ -1,6 +1,6 @@
 /**
  * site-core.js —— 全站单一事实源（兼容 Window / iframe / Service Worker）
- * 维护 MainDB Schema、标签页隔离存储路由、createStore 代理及音频路径校验。
+ * 维护 MainDB Schema、标签页隔离存储路由、createStore 代理、createBus 通信总线及音频/壁纸路径校验。
  */
 (function (root) {
     'use strict';

@@ -1,4 +1,5 @@
 #![cfg(target_arch = "wasm32")]
+//! 浏览器端 Wasm 计算核心：全文/评论/ADS 检索、Bloom 与 ScanPlan 剪枝、HTML 纯文本渲染及 LCS Diff。
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};

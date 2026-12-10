@@ -1,6 +1,6 @@
 /**
  * pdf-viewer.js —— PDF.js v6.5.438 站内增强与 Wasm 书内搜索桥接（运行于 #content iframe）
- * 严格遵循无 'unsafe-inline' CSP，提供 BookDB 文本预提取、大纲分段与 CSS Highlight 着色。
+ * 遵循无 script-src 'unsafe-inline' CSP（pdf.html 亦无 style-src 'unsafe-inline'），提供 BookDB 文本预提取、大纲分段与 CSS Highlight 着色。
  */
 import { searchHlTier, searchHlBucket } from './shared-utils.js';
 import {

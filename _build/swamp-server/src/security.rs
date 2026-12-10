@@ -1,4 +1,4 @@
-//! 本地服务安全守卫：Host 白名单、双阶段静态路径校验、HttpOnly Cookie 五重鉴权与内置自检套件。
+//! 本地服务安全守卫：Host 白名单、安全响应头（CSP/CORP）、双阶段静态路径校验、API 鉴权中间件与内置自检套件。
 
 use axum::{
     extract::{Request, State},
@@ -524,7 +524,7 @@ pub fn verify_api_auth(
     Ok(())
 }
 
-/// `/__api/*` 五重鉴权中间件：Origin 白名单 + Sec-Fetch-Site + X-Swamp-Client + HttpOnly 会话 Cookie 常量时间比对
+/// `/__api/*` 鉴权中间件：Origin 白名单（GET/HEAD 允许缺省，写接口必带）+ Sec-Fetch-Site + 常量时间 X-Swamp-Client + 常量时间 HttpOnly 会话 Cookie（路由层另叠加 32 MB DefaultBodyLimit）
 pub async fn api_auth_middleware(
     State(state): State<Arc<AppState>>,
     req: Request,

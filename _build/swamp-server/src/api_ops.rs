@@ -1,3 +1,5 @@
+//! 本地操作 API：VS Code 唤起编辑与行号跳转、HTML 保存长轮询、资源管理器打开与触发 gen 构建。
+
 use axum::{
     extract::{Query, State},
     http::StatusCode,

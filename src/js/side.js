@@ -1,5 +1,5 @@
 /**
- * side.js —— 侧边栏目录树、已阅标记 (SideDB)、历史菜单与悬停预览（运行于 #side iframe）
+ * side.js —— 侧边栏目录树、已阅标记 (SideDB)、历史菜单、目录重建死链清理与悬停预览（运行于 #side iframe）
  */
 if (window.top && window.top.VirtualCursor) {
     window.top.VirtualCursor.attach(window);

@@ -1,4 +1,4 @@
-//! 站点全量构建核心：参数注入、HTML/媒体扫描、切片与清单生成、Aho-Corasick 全覆盖隐私隔离断言与原子提交。
+//! 站点全量构建核心：参数注入、HTML/媒体扫描、切片与清单生成、Aho-Corasick 滑窗隐私隔离断言与原子提交。
 
 use aho_corasick::AhoCorasick;
 use chrono::Local;
@@ -1133,7 +1133,7 @@ fn process_html_files_and_images(
     })
 }
 
-/// 仅基于公开可见图集生成闲置图片清单文本，杜绝被 .gitignore 忽略的私有图文件名进入公网产物
+/// 仅基于公开可见图集（public_image_set）生成闲置图片清单文本，避免被 .gitignore 忽略的图片路径写入公开 idle-list.txt
 pub(crate) fn build_idle_image_list_text(
     public_image_set: &HashSet<String>,
     used_images: &HashSet<String>,
@@ -1965,10 +1965,10 @@ fn json_inner_escaped(s: &str) -> String {
     }
 }
 
-/// 基于 Aho-Corasick 自动机的单遍全覆盖泄露检测：
-/// - 24 字窗口 + 12 字重叠步长：保证任意 >= 35 字的局部泄露 100% 被至少一个完整窗口命中；
-/// - 全部私有页所有窗口合并为单个 AhoCorasick，每个公网产物仅线性扫描一次；
-/// - 命中后惰性复核独立磁盘公开语料（以及对 lite_data.js 排除该页已知标题/文件名/时间戳元信息），零误报。
+/// 基于 Aho-Corasick 自动机的单遍滑窗泄露检测（针对未变形纯文本精确子串）：
+/// - 24 字窗口 + 12 字重叠步长（忽略 <4 非空字符片段）：连续未变形私有片段 >= 35 字时至少完整落入一个窗口；
+/// - 全部私有页窗口合并为单个 AhoCorasick，每个公网文本产物仅线性扫描一次；
+/// - 命中后惰性复核独立磁盘公开语料（并对 lite_data.js 等产物放行活跃私有页已知标题/文件名/时间戳元信息）以降低误报。
 pub(crate) fn scan_private_pages_against_blobs(
     entries: &[PrivateLeakInput],
     blobs: &[(String, String)],

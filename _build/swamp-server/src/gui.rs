@@ -343,7 +343,7 @@ impl Drop for SingleFlightGuard {
     }
 }
 
-/// 跨线程安全邮箱：由 Arc 托管，彻底消除后台线程访问 GuiData 裸指针的 UAF 风险，并统一托管 sim 子进程与单飞防重锁
+/// 跨线程安全邮箱：后台线程仅持有 Arc<GuiMailbox> 并经 PostMessageW 投递结果，不直接访问 GuiData 裸指针（GuiData 仅在主线程 WndProc 生命周期内解引用）；同时托管 sim 子进程与各长任务单飞锁
 struct GuiMailbox {
     hwnd: AtomicIsize,
     pack_result: Mutex<Option<(Vec<PackFileItem>, Value)>>,

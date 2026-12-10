@@ -1,9 +1,9 @@
 /**
  * epub-sandbox-guard.js —— Bibi 章节 iframe 沙箱同步守卫（须在 bibi.js 之前同步执行）
  * 强制所有动态创建或解析注入的 <iframe> 锁定 sandbox="allow-same-origin allow-scripts"：
- * 配合 bibi.js 在生成 Blob 前写入的 <meta CSP script-src 'none'; object-src 'none'; base-uri 'self'>，
- * 既原生封死章节自身脚本执行，又避免 Chromium Blink 拦截父窗口挂载的滚轮/拼音/摘抄事件回调，
- * 同时继续封禁 allow-top-navigation、allow-popups、allow-forms、allow-modals 与 allow-downloads。
+ * 注意：该 sandbox 组合本身不阻止脚本执行或同源访问，仅用于兼容父窗口向章节挂载交互事件，
+ * 同时封禁 allow-top-navigation、allow-popups、allow-forms、allow-modals 与 allow-downloads；
+ * 章节脚本与外联的实际阻断依赖前置 sanitizer.js（DOMPurify）清洗与 bibi.js 注入的章节 <meta CSP>。
  */
 (function () {
     'use strict';

@@ -13,7 +13,7 @@
 - **目录**：分类旁标 `[近期更新/总数]`（72 小时内更新高亮）；右侧 `[Mark]` / `[UnMark]` 标记已读并同步至历史与搜索结果。
 - **顶部 `bookmark` 悬停菜单**：
   - `What's new?`：文件更新记录与最新评论双标签，点击直达，支持悬停看图、右击试播与提醒开关。
-  - `History`：最近 50 条打开记录，可就地标记已读；支持 `[Pin]` / `[Unpin]` 在列表顶部开辟固定栏保留副本（至多 10 条，FIFO，新固定置顶）。
+  - `History`：最近 50 条打开记录，可就地标记已读；支持 `[Pin]` / `[Unpin]` 在列表顶部开辟固定栏保留副本（至多 10 条，FIFO，新固定置顶）；目录重建时自动清理已失效的死链与无效标记。
   - `Fav`：收藏歌曲后显示，一键播放收藏列表。
   - `Excerpts`：按书名归档的个人摘抄本，支持编辑、排序与复制。
 - **版本更新**：发版后侧栏底部出现橙色更新条，点击自动保存当前阅读/播放/搜索现场，刷新后原位恢复。
@@ -33,7 +33,7 @@
 
 ## 1.3 阅读、媒体与工具
 
-- **HTML 正文**：记忆滚动位置，右侧跟随目录；代码块支持一键复制与双击临时编辑；图片灯箱支持缩放拖拽；左上角 `diff` 对比任意两版历史快照（最多 10 版，含缩略定位条）；线上 `💬` 支持 GitHub 评论。
+- **HTML 正文**：记忆滚动位置（至多 500 篇 LRU），右侧跟随目录；代码块支持一键复制与双击临时编辑；图片灯箱支持缩放拖拽；左上角 `diff` 对比任意两版历史快照（最多 10 版，含缩略定位条）；线上 `💬` 支持 GitHub 评论。
 - **电子书（均支持 `Ctrl+F` 搜本书）**：
   - **TXT**：横向多栏无缝滚屏；点顶部居中横条调排版与编码（自动识别 UTF-8 / GB18030 / Big5 / UTF-16）；按 `B` 记书签。
   - **PDF**：保留大纲与缩放；顶栏可切换反色阅读与搜本书；双击正文切换选字与抓手。
@@ -46,7 +46,7 @@
 
 ## 1.4 备份与缓存重置
 
-- **备份与迁移**：搜索框输入 `@bomb` 回车可导出 `.json` 备份（收藏、已阅、历史、偏好、进度、摘抄）并清库；新环境输入 `@rebirth` 回车导入恢复（每 7 天提醒一次备份）。
+- **备份与迁移**：搜索框输入 `@bomb` 回车可导出 `.json` 备份（收藏、已阅、历史、偏好、进度、摘抄）并清库（本地模式执行“保留所选，清理其余”时保留会话密钥 `sessionStorage.__swamp_client_key__`，全部清理方案则一并清空）；新环境输入 `@rebirth` 回车导入恢复（每 7 天提醒一次备份）。
 - **缓存修复**：网址加 `?repair=1` 并确认，重置离线缓存与索引库，不删除摘抄本、已阅标记、收藏与历史。
 
 ## 1.5 快捷键与手势速查
@@ -210,8 +210,8 @@
 
 ## 2.5 本地工具
 
-- **批量转 WebP（「常规」页）**：扫描 `img_input_dir`，静态链接 `libwebp` 输出到 `gallery/img/`（可选 `webp_output_dir2`），原图不覆盖归档至 `history/`，新文件名进剪贴板；勾 `替换 HTML 引用` 会先备份再同步改写引用。
-- **导入 Google Keep（「常规」页）**：读取 `keep_takeout_zip_folder` 下压缩包，支持 `single`（需同时打 `single` 与分类标签）与 `merge`；图片转 WebP（多帧 GIF 缩放保留）；“日记”分类强制补 `__` 前缀并将配图归档至 `gallery/diary/`。
+- **批量转 WebP（「常规」页）**：扫描 `img_input_dir`，静态链接 `libwebp` 输出到 `gallery/img/`（可选 `webp_output_dir2`），原图不覆盖归档至 `history/`，新文件名进剪贴板；勾 `替换 HTML 引用` 会先备份再同步改写站内相对图库引用（跳过 `<code>` 块与 `http(s)://` 外链）。
+- **导入 Google Keep（「常规」页）**：读取 `keep_takeout_zip_folder` 下压缩包，支持 `single`（需同时打 `single` 与分类标签）与 `merge`；图片转 WebP（多帧 GIF 缩放保留）；单级或多级分类链含“日记”分段（如 `日记`、`日记|2026`、`私密|日记`）均强制补 `__` 前缀并将配图归档至 `gallery/diary/`。
 - **上传 Google 街景（「街景上传」页）**：拖入或选择 `.jpg`/`.jpeg`，填写经纬度、朝向、地点 ID 与时间执行 3 阶段上传（成功后回填 `Photo ID`，支持增量元数据更新）。
 - **Google Tasks**：凭据与令牌存于 `_build/privy/`，过期在「常规」页点 `重新授权 Tasks`。
 
@@ -300,7 +300,7 @@ oi2000 初始本金
 | :--- | :--- | :--- |
 | 形态 | 纯静态，无后端代码 | `127.0.0.1` 伴生服务 + 5 标签页桌面控制台 |
 | 运行 | 浏览器内 5 个上下文各自独立运行 | 事务构建、HTML 保存监听、媒体/街景服务、补丁回填 |
-| 私有内容 | 严禁进入任何公网产物 | 可读、可写、可搜，但与公网产物彻底隔离 |
+| 私有内容 | 私有正文严禁进入公网切片/缓存（公网按设计保留 `localOnly` 目录标题/时间戳与私有媒体路径占位） | 本地可读、可写、可搜，私有正文仅落本地 `shadow*` |
 
 两个面之间**唯一合法的环境开关**是 `store.online_flag`（`"0"` 为本地 `Serve`；`"1"` 为仿真 `Sim` 或线上生产）。
 
@@ -313,9 +313,9 @@ oi2000 初始本金
 3. 公开页引用了私有图时单独告警，不自动误剪。
 4. 独立从磁盘重新读取全部公开页作排除集，再用 Aho-Corasick（24 字窗口、步长 12）线性扫描全部公网产物。
 5. 确认零泄露后，才逐文件原子提交到正式目录，并原地更新 `/sw.js` 的版本与仿真端口。
-6. 推送前（`services/git_push.rs`）按顺序过检：磁盘公网产物 → `.gitignore` → 前置扫描已有未推送提交历史（含 `-m`）→ `git add -A` 并扫描暂存区（命中即 `git reset`）→ 提交并终检待推历史 → `git push`。
+6. 推送前（`services/git_push.rs`）按顺序过检：磁盘公网产物 → `.gitignore` → 前置扫描已有未推送提交历史（含 `-m --diff-filter=d`，放行纯删除清理历史私有文件）→ `git add -A` 并扫描暂存区（`--diff-filter=d`，命中新增/修改/重命名私有文件即 `git reset`）→ 提交并终检待推历史 → `git push`。
 
-> 独立重读公开原文作排除集，是为了避免构建流水线自身出 bug 时用中间态自证清白。窗口 24 字、步长 12，可保证任何不短于 35 字的私有片段至少完整落入一个检查窗口。
+> 独立重读公开原文作排除集，是为了避免构建流水线自身出 bug 时用中间态自证清白。窗口 24 字、步长 12，针对未变形纯文本子串可使任意不短于 35 字的连续私有片段至少完整落入一个检查窗口（不含编码/拆分变形、二进制文件或与公开正文重合的片段）。
 
 #### ② 离线更新与防撕裂：旧页面保持在旧版本内运行
 
@@ -345,7 +345,7 @@ oi2000 初始本金
 
 1. 服务只绑定 `127.0.0.1` 并校验 Host 白名单。
 2. `/__api/*` 过五重鉴权：`Origin`、`Sec-Fetch-Site`、每会话随机 `X-Swamp-Client` 密钥头（防同机跨端口复用 Cookie）、常量时间比对的 `HttpOnly` Cookie，以及 32 MB 限体。
-3. 补丁回填：硬禁 `.git` / `.vscode` / `privy` 等路径并逐条校核规范化路径与符号链接越界；构建配置与同源前端代码必须审阅 Diff 后落盘，同秒连续回填分配唯一快照目录且原子写盘回滚。
+3. 补丁回填：硬禁 `.git` / `.vscode` / `privy` 等路径并逐条校核规范化路径与符号链接越界；构建配置与同源前端代码默认不勾选且触发 Diff 审阅门禁（GUI 弹窗二次确认后允许手动跳过以兼容无 VS Code 环境；仅构建配置全部审阅后才解锁自动编译），同秒连续回填分配唯一快照目录且原子写盘回滚。
 4. 自动编译交接：等待 `active_ops == 0` → 停 `sim` → `server_handle.join()` → 经 `SWAMP_HANDOFF_TOKEN` 把令牌传给 `build.bat`（其在独立 `setlocal` 子过程清空该变量后再调 `cargo` / `wasm-pack`）→ 通过 109 项 `--selftest` 后覆写 `swamp.exe` → 新进程继承令牌，旧浏览器标签页无感续用。
 
 > 补充：Tasks 与街景上传共用 `/__oauth/callback`（PKCE S256，先核 `state` 再消费，`oauth_pending` 互斥）；凭据可共用，但刷新令牌分存 `tokens.json` 与 `streetview_tokens.json`，将只读任务权限与街景发布权限隔离。
@@ -358,7 +358,7 @@ oi2000 初始本金
 | `content.js` / `selection-tools.js` 往 `body` 挂新浮层 | `bilingual.js` 的 `garbageSelectors` | 双语页点“固化”时，运行期挂件被永久写进 HTML 源码 |
 | `index.html` 的 `viewport width=1024` | `touchpad.js` 虚拟光标与缩放坐标换算 | 移动端虚拟触控板指针整体漂移 |
 | `pdf-viewer.css` 高亮样式，或升级 PDF.js | `color: transparent` 透出 Canvas；v6 私有 `#renderingDone` 改挂 `_textHighlighter` | 高亮块遮住正文文字，或翻页后高亮消失 |
-| `side.js` 目录树重建逻辑 | `side.js` 自渲染与 `index.js` 的 `RENDER_CATALOG` 两处都会触发，须重调 `attachMarkButtonsToDOM` | 刷新后侧栏所有 `[Mark]` 按钮与已读删除线消失 |
+| `side.js` 目录树重建逻辑 | `side.js` 自渲染与 `index.js` 的 `RENDER_CATALOG` 两处都会触发，须重调 `attachMarkButtonsToDOM` 并触发死链清理（`pruneDeadHistoryEntries` / `MarkSystem.prune`，带空树与 `_isBombing` 护栏） | 刷新后侧栏 `[Mark]` 按钮消失，或误清/漏清已删条目的历史与标记 |
 | `epub-viewer.js` 章节重载回调 | Bibi 对长书卸载重装 iframe 会让旧 `Text` 节点脱离文档（须检查 `isConnected` 并按 `contentDocument` 重绑交互） | 翻远再翻回章节时高亮、跳转、拼音摘抄与触控板静默失效 |
 | 热更新恢复视频播放进度 | `lightbox-logic.js`（`loadedmetadata`）与 `snapshot.js`（`readyState >= 1`）写入先后 | 顺序颠倒导致旧进度覆盖热更瞬间的新进度 |
 
@@ -432,11 +432,11 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 3. **同源与路径安全**
    - 街景已收口至桌面端，全站零外部工具脚本 CDN，零 `eval`。
    - 静态服务仅做一次 URL 解码，并在 `canonicalize` 后的真实路径上复核；`validate_title` 同步拦截 Windows 保留设备名；打开 VS Code 优先直启 `Code.exe` 绕开 `cmd.exe`；`PUT /__api/files/html` 仅允许覆写已有双语对照页。
-   - **全站 100% 零 `script-src 'unsafe-inline'` 与防 XSSI 隔离**：服务端 `CSP_SERVE_HEADER_VALUE` / `CSP_HEADER_VALUE` / `AUTH_HANDOFF_CSP_HEADER_VALUE`（`/__auth` 通过独立外置路由 `/__auth/handoff.js` 执行）与所有站点页面模板（`index.html`、`new.html`、`side.html`、`bookmark.html`、`pano.html`、`txn_parser.html`、`pdf.html`、`txt.html`、`epub.html`、`bilingual.html`）均具备完整 `default-src` 约束且彻底移除 `script-src 'unsafe-inline'`；服务端全路由下发 `Cross-Origin-Resource-Policy: same-origin`，且 `Serve` 模式下直接拦截 `Sec-Fetch-Site: cross-site` 非顶层文档导航静态请求；灯箱 `about:blank` 与 EPUB 章节在解析前锁定严格 `<meta CSP>`（`script-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'`），Bibi 同步清洗导航目录、转义封面元数据并限制外链协议与 `noopener,noreferrer`。
+   - **零 `script-src 'unsafe-inline'` 与防 XSSI 隔离**：服务端 `CSP_SERVE_HEADER_VALUE` / `CSP_HEADER_VALUE`（约束 `script-src`/`worker-src`/`object-src`/`base-uri`/`frame-ancestors`，不含 `default-src`）、`AUTH_HANDOFF_CSP_HEADER_VALUE`（`/__auth` 经外置路由 `/__auth/handoff.js` 执行）以及全部站点页面模板的 `<meta CSP>`（含 `default-src`）均已移除 `script-src 'unsafe-inline'`（除 `pdf.html` 外仍保留 `style-src 'unsafe-inline'`，主站与阅读器含 `'wasm-unsafe-eval'`）；服务端全路由下发 `Cross-Origin-Resource-Policy: same-origin`，且 `Serve` 模式下直接拒绝 `Sec-Fetch-Site: cross-site` 非顶层文档导航静态请求（403）；灯箱 `about:blank` 与 EPUB 章节通过前置清洗（DOMPurify）与章节 `<meta CSP>`（`script-src 'none'; connect-src 'none'; frame-src 'none'; form-action 'none'`）阻断脚本与外联，`sandbox="allow-same-origin allow-scripts"` 本身仅用于兼容父窗口事件并限制导航/弹窗/表单/下载，不单独承担脚本隔离；Bibi 同步清洗导航目录、转义封面元数据并限制外链协议与 `noopener,noreferrer`。
 4. **线程与生命周期**
    - 浏览器主线程不持有全站 HTML 正文。
    - 多标签页靠 `SiteCore` 20 个隔离键与 `SiteCore.createBus` 的 `tabId` 隔离；`bus` 仅 `SEARCH_CACHE_CLEARED` 跨标签广播（另设专用通道 `swamp_auth_sync` 与 `swamp_bookdb_sync`）。
-   - `@bomb` 清库前须先 `.close()` 全部 IDB 连接并将 iframe 置为 `about:blank`。
+   - `@bomb` 清库前须先 `.close()` 全部 IDB 连接并将 iframe 置为 `about:blank`（本地模式 Plan A 会在清库前后暂存并写回 `sessionStorage.__swamp_client_key__`）。
    - Rust 阻塞 I/O 走 `spawn_blocking`；GUI 异步任务经 `g.state.rt_handle` 派发；全量构建受单飞锁 `GEN_LOCK` 保护。
 5. **单一事实源与门禁**
    - `MainDB` Schema、20 个隔离键、`createStore`、`createBus`、音频/壁纸路径清洗均只在 `site-core.js` 定义。
@@ -468,7 +468,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 - **打包给 AI（「打包协作」页）**：三态目录树勾选源码（预设存于 `_build/swamp.toml`），支持 `选中 Git 改动`；私有区、`.gitignore` 忽略项、越界符号链接与生成物（`src/js/{core-list,synonyms,pinyinData}.js`）自动排除；输出到 `Downloads`，支持 `仅 ZIP` / `仅 MD`（默认 200 KB 分卷）/ `ZIP + MD`。
 - **审阅与回填（「回填补丁」页）**：左栏双击或拖入 `.zip`（或用原生 `GetOpenFileNameW` 对话框选择）→ 中栏双击文件用 VS Code `--diff` 审阅 → 右栏管理 `backup` 清理（删除前校验 `symlink_metadata`，不跟随符号链接）。
   - 硬禁止写入 `.git/`、`.vscode/`、`_build/privy/` 等禁区；拒绝含大小写冲突条目的 ZIP。
-  - 构建/配置类标 `[构建配置·未查看]`，同源前端代码与页面（`index.html`、`sw.js`、`src/tpl/**`、`src/wasm/**`、`html/**` 以及任意 `.js`/`.mjs`/`.cjs`/`.wasm`/`.html`/`.htm`，涵盖 `src/third/**` 与 `src/js/data/*.js`）标 `[站点代码·未查看]`，均默认不勾选；`execute_apply_zip` 默认强制复核全部已看 Diff，构建配置全部看完后解锁“回填后退出并运行 `build.bat`”。
+  - 构建/配置类标 `[构建配置·未查看]`，同源前端代码与页面（`index.html`、`sw.js`、`src/tpl/**`、`src/wasm/**`、`html/**` 以及任意 `.js`/`.mjs`/`.cjs`/`.wasm`/`.html`/`.htm`，涵盖 `src/third/**` 与 `src/js/data/*.js`）标 `[站点代码·未查看]`，均默认不勾选；`execute_apply_zip` 在提供审阅集合时强制复核全部已看 Diff，GUI 在未查看时弹警告框并允许作者手动确认跳过（仅构建配置全部审阅后才解锁“回填后退出并运行 `build.bat`”）。
   - 默认勾选 `覆盖前备份`（落盘 `_manifest.json`，中途报错亦保留）与 `规范 bat/ps1 编码`。
 - **一键回滚**：在 `回滚快照` 下拉选对应 `ai_apply_*` 点 `回滚此快照`，还原被覆写文件并删除新增文件。
 
@@ -478,7 +478,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 > **基线快照**：单 Crate 双目标 Rust 工程 `_build/swamp-server`（`v1.0.2`，MIT，26 个 `src/**/*.rs`，含 `src/gui/{win_helpers,layout,treeview,commands}.rs`，无 `rayon`，三方依赖见 `THIRD_PARTY_LICENSES.md`）+ 纯静态前端（9 个 `src/tpl/*.html`、根目录 `sw.js` + 28 个 `src/js/*.js`、11 个 `src/css/*.css`，零外部工具脚本 CDN，全站零 `script-src 'unsafe-inline'`）+ 16 个 Wasm 导出 + 109 项 `--selftest`。
 >
-> **阅读顺序**：先读 3.2 确认边界 → 查 3.3.3 路由表定位源码与改后动作 → 动手前对照 3.1.3 耦合表与 3.3.7 契约；文档与源码冲突时以源码为准并在同轮同步修订。
+> **阅读顺序与审计去锚定声明**：先读 3.2 确认边界 → 查 3.3.3 路由表定位源码与改后动作 → 动手前对照 3.1.3 耦合表与 3.3.7 契约；文档与源码冲突时以源码为准并在同轮同步修订。**本文档仅记录当前设计意图与已知边界，不构成安全性或正确性背书；开展独立代码审计时须直接核验源码与运行时行为，不得直接采信本文档中的安全定性描述。**
 
 ### 3.3.1 运行拓扑
 
@@ -487,7 +487,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 - Axum HTTP（Serve 为 `127.0.0.1:<port>`，Sim 为 `<sim_port>`，默认 `8000` / `9000`）：`host_guard` → `security_headers` → Router。
 - 事务构建器（`builder/*`）：单飞锁 `GEN_LOCK`，负责数据切片、同义词、缓存清单、`/sw.js` 渲染与隐私隔离检查。
 - 文件监听器（`watcher.rs`）：监控 `html/` 目录，VS Code 保存后广播文件名驱动重载。
-- 伴生与媒体服务：VPN 心跳、Tasks 轮询、Street View 上传、WebP、Keep2HTML、Pack/Apply。
+- 伴生与媒体服务：VPN 心跳、Tasks 轮询、Street View 上传、WebP、Keep2HTML、Pack/Apply；桌面端并发操作由 `GuiMailbox` 单飞锁（`Push` / `Webp` / `Keep` / `StreetView` / `ApplyRollback` / `DownloadsCleanup`）保护。
 
 **浏览器自治端（5 个执行上下文 + 2 个独立标签页工具）**：
 1. **顶层主控**（`index.html` + `site-core.js` + `index.js` + 懒加载模块）：持有 `window.sharedWasm`、`window.data`（轻量 4 元组，无 HTML 正文）、`__DOC_SEARCH_BRIDGE__`、`VirtualCursor`、`callLocalApi` 及 `MainDB` / `BookDB` 代理。
@@ -502,7 +502,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 | 能力维度 | 本地服务 Serve（`online_flag="0"`） | 线上仿真 Sim（`online_flag="1"`） | 线上生产 GitHub Pages（`online_flag="1"`） |
 | :--- | :--- | :--- | :--- |
 | 监听与入口 | `127.0.0.1:<port>` + 5 标签页窗 | `127.0.0.1:<sim_port>`（隐身 Chrome，无窗） | `https://<github_page>` |
-| 响应头 CSP | `CSP_SERVE_HEADER_VALUE`（无 `'unsafe-inline'`，不含 `giscus.app`）；`.svg` 为 `sandbox` | `CSP_HEADER_VALUE`（无 `'unsafe-inline'`，含 `giscus.app`）；`.svg` 为 `sandbox` | 页面 `<meta CSP>`（无 `'unsafe-inline'`） |
+| 响应头 / 页面 CSP | `CSP_SERVE_HEADER_VALUE`（零 `script-src 'unsafe-inline'`，不含 `giscus.app`）+ `CORP: same-origin` + 页面 `<meta CSP>`；`.svg` 为 `sandbox` | `CSP_HEADER_VALUE`（零 `script-src 'unsafe-inline'`，含 `giscus.app`）+ `CORP: same-origin` + 页面 `<meta CSP>`；`.svg` 为 `sandbox` | 页面 `<meta CSP>`（含 `default-src`，零 `script-src 'unsafe-inline'`） |
 | 控制面 `/__api/*` | 挂载（5 重鉴权 + 32 MB 限体） | 不挂载 | 不存在 |
 | `_build/**` 访问 | 静态兜底全拒；`txn.txt` 走 `GET /__api/ops/txn`，`upcoming_tasks` 走 `GET /__api/tasks` | 整目录拒绝 | 不入库 |
 | 私有内容访问 | 可读可搜（`html/__*.html`、`shadow*`、私有图库） | `.gitignore` 缺失直接拒绝启动；硬拦 `shadow*`、`html/__*`、`gallery/diary` 并联动 `.gitignore` 返回 404 | 不入库（目录标 `🔒`，切片占位 `"localOnly"`） |
@@ -523,13 +523,13 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 | 双语对照页编辑与固化 | `src/js/bilingual.js`、`src/css/bilingual.css`、`src/tpl/bilingual.html`、`src/api_files.rs`（`put_html`） | `bilingual.js` 恢复草稿后派发 `bilingual-draft-restored` 供 `content.js` 重绘高亮；`put_html` 校验双语特征 | 改 Rust：`exe`；改前端：`gen` |
 | 电子书阅读与书内搜（TXT / PDF / EPUB） | `src/tpl/{txt,epub,pdf}.html`、`src/js/{book-search,pdf-viewer,txt-viewer,epub-viewer,epub-sandbox-guard,selection-tools,book-db}.js`、`src/css/{pdf,txt,epub}-viewer.css` | `BookDB` v2 经 `cache_meta` 零载荷淘汰且仅删书时清理；PDF.js v6 用 `_textHighlighter` 适配文本层 | `gen` |
 | 图库、视频灯箱、全景与悬浮音乐 | `src/js/{lightbox-logic,audio-player,pano,shared-utils}.js`、`src/tpl/pano.html` | 灯箱 `about:blank` 禁内联脚本；`pano.js` 校验 `/gallery/` 路径；进度持久化走 `shared-utils.js` | `gen` |
-| 侧边栏目录、已读标记、右键菜单 | `src/js/side.js`、`src/css/side.css`、`src/tpl/side.html`、`src/js/deferred-features.js` | `buildCatalogFromLiteData` 重建 DOM 后须重调 `attachMarkButtonsToDOM` | `gen` |
+| 侧边栏目录、已读标记、右键菜单 | `src/js/side.js`、`src/css/side.css`、`src/tpl/side.html`、`src/js/deferred-features.js` | `buildCatalogFromLiteData` 重建 DOM 后须重调 `attachMarkButtonsToDOM` 并触发 `last_li_a` / `pinned_history` / `SideDB.marks` 死链清理 | `gen` |
 | 离线缓存、防撕裂、热更新与自愈 | `sw.js`、`src/js/{index,snapshot,site-core}.js` | 新增离线静态资源须命中 `swamp.toml` `precache.include`；核心资源纳入 `CRITICAL_URLS`；大包解包逐项核 CRC32 | `gen` |
 | 本地编辑热重载、书签拖拽、摘抄、评论 | `src/api_ops.rs`（`post_edit`、`get_watch_html`）、`src/js/{bookmark,excerpts,comments}.js` | `#anchor` 与 `#end_flag` 为硬锚点契约；壁纸控制区用 `.wp-controls` | 改 Rust：`exe`；改 JS：`gen` |
 | 通用 Markdown 渲染浮窗 | `src/js/md-viewer.js`、`src/css/md-viewer.css`、`src/tpl/bookmark.html`、`src/js/bookmark.js` | `a[data-md-src]` 左单击发 `OPEN_MD_POPUP`、中击跳转线上 | `gen` |
 | 触屏虚拟触控板 | `src/js/touchpad.js`、`src/css/{index,touchpad}.css` | 依赖 `index.html` / `txn_parser.html` 的 `width=1024` 与各 iframe 顶部 `VirtualCursor.attach(window)`；顶层与 iframe 共用 `tpDispatchSyntheticOp` | `gen` |
 | 全量构建、模板渲染、隐私隔离检查 | `src/builder/{mod,generator,html_utils}.rs` | 新增公网产物须纳入 `assert_no_private_leak` 与 `verify_public_outputs_clean`；`index.html` 注入 `<script type="application/json" id="site-param">` | `exe` + `gen` |
-| 控制台 GUI、打包回填、Git 推送、街景、Tasks | `src/{gui,main,config,security,static_fs}.rs`、`src/gui/{win_helpers,layout,treeview,commands}.rs`、`src/services/{pack_apply,git_push,tasks,street_view,watcher,log_bus}.rs` | 新增 API 或安全规则须同步补充 `security.rs` 自检 | `exe` |
+| 控制台 GUI、打包回填、Git 推送、街景、Tasks | `src/{gui,main,config,security,static_fs}.rs`、`src/gui/{win_helpers,layout,treeview,commands}.rs`、`src/services/{pack_apply,git_push,tasks,street_view,watcher,log_bus}.rs` | 新增 API 或安全规则须同步补充 `security.rs` 自检；桌面长任务接入 `BusySlot` 单飞锁 | `exe` |
 | 独立工具页与媒体批处理 | `src/tpl/txn_parser.html`、`src/js/txn_parser.js`、`src/css/touchpad.css`、`src/media/{webp,keep2html}.rs` | 独立页触屏自动挂载 `touchpad.js`（`tp-standalone`）；`txn_parser.js` 经 `GET /__api/ops/txn` 读取本地流水；`keep2html` 日记强制 `__` 前缀 | 改 Rust：`exe`；改前端：`gen` |
 
 ### 3.3.4 编译目标、核心依赖与第三方库
@@ -540,7 +540,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 **同源第三方库及其定制**：
 - **PDF.js（`6.5.438`）**：`pdf.html` 无 `script-src 'unsafe-inline'`；`enableScripting: false` 双重锁定；v6 私有 `#renderingDone` 由 `pdf-viewer.js` 通过 `pageView._textHighlighter` 适配；预缓存 `en-US` 与 `zh-CN/*.ftl`。
-- **Bibi（`1.2.0`）**：`epub.html`（完整 `<meta CSP>`、无 `'unsafe-inline'`）多层纵深隔离——`sanitizer.js`（DOMPurify）前置清洗 HTML/SVG/NAV（丢弃 `<meta http-equiv>`、非同源 `<link>` 与 `<foreignObject>`）、`bibi.js` 写 UTF-8 Blob 前注入严格章节 `<meta CSP>`（封死脚本、外联、子框架与表单）并对目录/封面元数据转义与外链协议白名单校验、`epub-sandbox-guard.js` 锁定 `sandbox="allow-same-origin allow-scripts"`；外层同源 `epub-viewer.js` 按 `contentDocument` 接管拼音、摘抄、灯箱手势与 `VirtualCursor` 穿透，并校验 `isConnected` 刷新节点索引。
+- **Bibi（`1.2.0`）**：`epub.html`（完整 `<meta CSP>`、零 `script-src 'unsafe-inline'`）分层约束——`sanitizer.js`（DOMPurify 2.0.12）前置清洗 HTML/SVG/NAV（丢弃 `<meta http-equiv>`、非相对样式表 `<link>` 与 `<foreignObject>`）、`bibi.js` 写 UTF-8 Blob 前注入章节 `<meta CSP>`（阻断脚本、外联、子框架与表单）并对目录/封面元数据转义与外链协议白名单校验、`epub-sandbox-guard.js` 锁定 `sandbox="allow-same-origin allow-scripts"`（用于兼容父窗口事件并封禁顶层导航/弹窗/表单/下载，本身不隔离脚本）；外层同源 `epub-viewer.js` 按 `contentDocument` 接管拼音、摘抄、灯箱手势与 `VirtualCursor` 穿透，并校验 `isConnected` 刷新节点索引。
 - **Photo Sphere Viewer（`2.9`）+ three.js（`2.3`）**：`pano.html` + `pano.js` 使用早期 PSV 构造器，严检 `?src=` 仅限同源 `/gallery/*.{jpg,jpeg,png,webp,gif}`。
 - **Prism / encoding.js / confetti**：分别用于 HTML 代码高亮、TXT 编码兜底、更新彩纸。
 
@@ -582,12 +582,13 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 #### 本地控制面 HTTP（仅 Serve 模式挂载）
 
-全路由过 `host_guard_middleware`（`localhost:<port>` / `127.0.0.1:<port>`）+ `security_headers_middleware`。`/__api/*` 过 `api_auth_middleware`（`Origin`、`Sec-Fetch-Site: same-origin`、常量时间 `X-Swamp-Client`、常量时间 `HttpOnly` Cookie `swamp_session`、32 MB 限体）。
+全路由过 `host_guard_middleware`（`localhost:<port>` / `127.0.0.1:<port>`）+ `security_headers_middleware`（含 `Cross-Origin-Resource-Policy: same-origin`）；`Serve` 模式下 `static_fs` 额外拦截 `Sec-Fetch-Site: cross-site` 非顶层文档导航请求（403）。`/__api/*` 过 `api_auth_middleware`（`Origin` 白名单——`GET`/`HEAD` 允许缺省、写接口必带；`Sec-Fetch-Site: same-origin`；常量时间每会话随机 `X-Swamp-Client`；常量时间 `HttpOnly` Cookie `swamp_session`）并叠加路由层 32 MB `DefaultBodyLimit`。
 
 | 路由 | 方法 | 职责与约束 |
 | :--- | :--- | :--- |
-| `/__auth` | GET | 核销一次性 60 s `?code=`，下发 `swamp_session` Cookie（`HttpOnly; SameSite=Strict`）并向 `sessionStorage` 与 `swamp_auth_sync` 注入 `clientKey`；用 `navigator.locks.query()` 探测 `swamp_main_tab`，已有主页则自关，否则跳 `/` |
-| `/__auth/refresh` | POST | 401 自动续签：校验 Origin、Sec-Fetch-Site、`X-Swamp-Client: 1`；单次仅弹一个 Win32 确认框（拒绝冷却 10 s），通过后重发 Cookie 与 `clientKey` |
+| `/__auth` | GET | 核销一次性 60 s `?code=`，下发 `swamp_session` Cookie（`HttpOnly; SameSite=Strict`）并在 `<meta name="swamp-client-key">` 写入当前 `clientKey`，以 `AUTH_HANDOFF_CSP_HEADER_VALUE`（`script-src 'self'`）加载 `/__auth/handoff.js` |
+| `/__auth/handoff.js` | GET | `/__auth` 外置过渡脚本（`Cache-Control: no-store`）：读取并移除 `<meta>` 中的 `clientKey`，写入 `sessionStorage` 并经 `swamp_auth_sync` 广播；用 `navigator.locks.query()` 探测 `swamp_main_tab`，已有主页则自关，否则跳 `/` |
+| `/__auth/refresh` | POST | 401 自动续签：校验 `Origin`、`Sec-Fetch-Site`、`X-Swamp-Client: 1` 与 `Content-Type: application/json`；单次仅弹一个 Win32 确认框（拒绝冷却 10 s），通过后通过 `Set-Cookie` 重发 Cookie 并在 JSON 响应体返回 `clientKey` |
 | `/__oauth/callback` | GET | Tasks 与 Street View 共用：先核 `state` 再消费 `PendingOAuth`；CSP `script-src 'none'` |
 | `/__api/health`、`/__api/tasks` | GET | 探活；返回内存中近期到期 Tasks |
 | `/__api/files/html` | PUT | 原子写盘双语页（带 BOM，仅限 `html/` 下已存在且含双语特征的页面） |
@@ -611,10 +612,10 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 | 存储 | 名称 / 版本 | Store / 内容 | 上限与清理规则 |
 | :--- | :--- | :--- | :--- |
 | Cache | `core-cache-{BUILD_VERSION}` | 站点壳、静态脚本样式、HTML、Wasm、`synonyms.js`、`sw-manifest.json` | 新 SW `activate` 时删除旧桶 |
-| Cache | `media-cache` | `/audio/`、`/video/`、`/gallery/`、`/ebook/`、字体、PDF 附属资源 | Cache-First；音视频 `Range` 首播透传并后台单飞缓存整文件，命中后 `blob.slice` 合成 `206` 实现离线拖动播放；字体换 query 时定向清理 |
+| Cache | `media-cache` | `/audio/`、`/video/`、`/gallery/`、`/ebook/`、字体、PDF 附属资源 | Cache-First；音视频 `Range` 首播透传并后台单飞缓存整文件（未设单文件体积上限，大视频可能触及浏览器配额上限），命中后 `blob.slice` 合成 `206` 实现离线拖动播放；字体换 query 时定向清理 |
 | IDB | `MainDB` v1 | `chunks`、`update_logs`、`search_cache`、`sys_state`、`html_snapshots` | `search_cache` 500 条 LRU（单次命中 $>300$ 不入库）；`html_snapshots` 每页 10 版 `deflate-raw` |
 | IDB | `BookDB` v2 | `book_extracts`、`search_cache`、`cache_meta`（TXT/PDF/EPUB） | 提取 30 本 / 32 MB（单本 12 MB）；搜索 600 条 / 16 MB（单书 80 条、单条 512 KB）；$>4\text{ KB}$ 压缩；`cache_meta` + 内存 48 条热表零载荷淘汰；仅删书时 `pruneDeletedBooks` 回收 |
-| IDB | `ExcerptsDB`、`SideDB`、`AlignDrafts`（v1） | 摘抄（`books`）、已读（`marks`）、双语草稿（`draft_texts`） | 持久保留；`@bomb` 删库前须显式 `.close()` |
+| IDB | `ExcerptsDB`、`SideDB`、`AlignDrafts`（v1） | 摘抄（`books`）、已读（`marks`）、双语草稿（`draft_texts`） | 持久保留（`SideDB.marks` 在目录重建时自动清理失效路径）；`@bomb` 删库前须显式 `.close()` |
 | 本地 | `_build/temp/` | `swamp_runtime.log`（800 条，启动超 1000 条或 512 KB 瘦身）、`oov_report.txt`、`synonyms.sha256`、`backup/` | 受 `.gitignore` 与 HTTP 默认拒绝保护；启动自动清扫异常残留 |
 
 ### 3.3.6 四条数据流管线
@@ -627,9 +628,9 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
    - 区分 `all_image_set` 与 `public_image_set`（联动 `git check-ignore`）；扫描 `html/*.html` 强校验 `__` 被忽略与 `<title>` 唯一；`extract_body_text` 仅剥离合法 `<[A-Za-z/!?]...>` 并保留 `\n` 硬边界；写入 `core-bundle.json` 的公开 HTML 保持原样字节文本以与 CRC32 对齐。
    - 扫描媒体目录：`canonicalize` + `visited_dirs` 防环，禁用 `_f`/`__proto__`/`constructor`/`prototype`，联动 `git check-ignore`。
    - 系统 `%TEMP%/swamp_staging_data_<pid>_<ms>_<seq>`（RAII `StagingDirGuard` 5 次退避清理）写出 `lite_data.js`、`fat_data_*.json`、`shadow*`、`core-bundle.json`；`synonyms.js` 内存暂存；仅当 `(path, hash, source)` 变化时推进 `BUILD_VERSION`。
-   - **Aho-Corasick 全覆盖检查**：独立重读磁盘公开 HTML 作排除集；私有页剥离 `#anchor` 正文（短行合并）切 24 字/步长 12 窗口，线性扫描全部公网产物（含 `lite_data.js`、经 `prune_deleted_private_records` 清洗的 `discussion_id_mapper.json` 与仅基于 `public_image_set` 生成的 `gallery/img/idle-list.txt`，仅放行活跃私有页已知文件名/标题/时间戳）；命中即中止，正式目录零改动。
+   - **Aho-Corasick 滑窗泄露检查**：独立重读磁盘公开 HTML 作排除集；存在私有页时，剥离 `#anchor` 正文（短行合并）切 24 字/步长 12 窗口（忽略 $<4$ 非空字符片段），对全部公网文本产物（含 `lite_data.js`、经 `prune_deleted_private_records` 清洗的 `discussion_id_mapper.json` 与仅基于 `public_image_set` 生成的 `gallery/img/idle-list.txt`，放行活跃私有页已知文件名/标题/时间戳）做精确子串扫描；命中即中止，正式目录零改动。
    - **原子提交**：依次写 `src/js/synonyms.js`、`index.html`、`discussion_id_mapper.json`，逐文件 `write_bytes_atomic` 提交 `src/js/data/` 并清废切片，写 `src/js/core-list.js`，幂等原地更新 `/sw.js` 版本号与仿真端口，最后写 `idle-list.txt`。
-3. **推送门禁（`services/git_push.rs`）**：`verify_public_outputs_clean`（纯 `push`）→ 加载 `.gitignore` → 前置扫未推送历史（`git log -m --name-only -z`）→ `git add -A` 并以 `is_private_push_path` 与 `.gitignore` 并集扫暂存区（命中即 `git reset`）→ `git commit` → 终检待推历史 → `git push`。
+3. **推送门禁（`services/git_push.rs`）**：`verify_public_outputs_clean`（纯 `push`）→ 加载 `.gitignore` → 前置扫未推送历史（`git log -m --name-only --diff-filter=d -z`）→ `git add -A` 并以 `is_private_push_path` 与 `.gitignore` 并集扫暂存区（`--diff-filter=d`，命中即 `git reset`）→ `git commit` → 终检待推历史 → `git push`。
 
 #### 管线 B：冷启动、SW 防撕裂与现场恢复
 
@@ -646,7 +647,7 @@ AI 补丁只能修改**源码区**；**产物区**由 `gen` 或 `build.bat` 独�
 
 #### 管线 D：补丁回填、安全交接与伴生服务
 
-- **三级防线**：硬禁 `.git/`、`.vscode/`、`_build/{privy,temp,secrets,backup}/`、`target/`、`html/__*`、`shadow*`、`cilin.txt`、`protocol.key`、`{,streetview_}{credentials,tokens}.json` 及穿越/8.3 短名/设备名；构建与同源前端代码均须过 Diff 审阅门禁（ZIP 64 MB / 单文件 64 MB / 总量 256 MB，拒大小写冲突）。
+- **三级防线**：硬禁 `.git/`、`.vscode/`、`_build/{privy,temp,secrets,backup}/`、`target/`、`html/__*`、`shadow*`、`cilin.txt`、`protocol.key`、`{,streetview_}{credentials,tokens}.json` 及穿越/8.3 短名/设备名；构建配置与同源前端代码/页面默认不勾选并过 Diff 审阅门禁（GUI 弹窗确认后可手动跳过；ZIP 64 MB / 单文件 64 MB / 总量 256 MB，拒大小写冲突）。
 - **两遍写盘与交接**：Pass 1 全量校验规范化路径与符号链接越界 → Pass 2 抢占唯一备份目录，`ManifestGuard` 保护下原子写盘（回滚同检边界并 `write_bytes_atomic`）→ 自动编译经 `WM_APP_EXIT_AND_BUILD` 等 `active_ops == 0`、停 `sim`、`server_handle.join()` 后经 `SWAMP_HANDOFF_TOKEN` 交接令牌（`build.bat` 子过程清空该变量防泄露给 `cargo`/`wasm-pack`）。
 - **伴生服务**：Tasks 与 Street View 共用 PKCE OAuth（`reqwest::Url` 严检 HTTPS/443/空 userinfo 并禁自动重定向，Street View `uploadUrl` 限 `https://*.googleapis.com:443`）；`keep2html` 解压限单文件 64 MB / 总量 512 MB，支持 `"IN_PROGRESS"` 中断自愈。
 
