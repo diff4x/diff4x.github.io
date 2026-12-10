@@ -56,11 +56,9 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
             let mailbox = g.mailbox.clone();
             std::thread::spawn(move || {
                 let _busy = st.runtime.begin_op();
-                st.logs.info("[gen] 开始构建站点");
                 let eff_cfg = st.effective_config();
                 match crate::builder::run_gen_with_logger(&eff_cfg, Some(&st.logs)) {
                     Ok(()) => {
-                        st.logs.info("[gen] 构建完成");
                         spawn_load_synonyms_data(st.config.clone(), mailbox.clone(), false);
                         spawn_load_backup_tree(st.config.clone(), mailbox);
                     }
@@ -401,19 +399,48 @@ pub(super) unsafe fn handle_command(g: &mut GuiData, hwnd: HWND, id: u16, code: 
         }
         IDC_BTN_GIT_MOD => {
             let mods = pack_apply::list_git_modified(&g.state.config);
-            if mods.is_empty() {
-                g.state
-                    .logs
-                    .info("[pack] 当前 Git 工作区没有可选的改动文件");
-            } else {
-                for m in mods {
+            let existing: HashSet<&str> =
+                g.pack_all_files.iter().map(|f| f.rel.as_str()).collect();
+            let mut matched = 0usize;
+            let mut skipped = 0usize;
+            for m in mods {
+                if existing.contains(m.as_str()) {
                     g.pack_checked.insert(m);
+                    matched += 1;
+                } else {
+                    skipped += 1;
+                }
+            }
+            if matched == 0 {
+                if skipped > 0 {
+                    g.state.logs.info(format!(
+                        "[pack] Git 改动中的 {} 个文件均不在当前可见源码树内（可勾选「更多目录」后重试）",
+                        skipped
+                    ));
+                } else {
+                    g.state
+                        .logs
+                        .info("[pack] 当前 Git 工作区没有可选的改动文件");
+                }
+            } else {
+                if skipped > 0 {
+                    g.state.logs.info(format!(
+                        "[pack] 已选中 {} 个 Git 改动源码文件（跳过 {} 个隐藏或生成产物）",
+                        matched, skipped
+                    ));
                 }
                 rebuild_pack_tree(g);
             }
         }
         IDC_BTN_PACK_ZIP => {
-            let paths: Vec<String> = g.pack_checked.iter().cloned().collect();
+            let existing: HashSet<&str> =
+                g.pack_all_files.iter().map(|f| f.rel.as_str()).collect();
+            let paths: Vec<String> = g
+                .pack_checked
+                .iter()
+                .filter(|p| existing.contains(p.as_str()))
+                .cloned()
+                .collect();
             if paths.is_empty() {
                 let m = to_wide("请先在目录树中勾选至少一个文件。");
                 let t = to_wide("提示");

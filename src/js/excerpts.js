@@ -195,18 +195,29 @@ export const ExcerptsUIManager = {
         document.getElementById('sort-create').onclick = () => this.toggleSort('created');
         document.getElementById('sort-update').onclick = () => this.toggleSort('updated');
 
-        document.getElementById('exc-btn-save').onclick = async () => {
-            if (!this.currentBook) return alert("当前未选中任何摘抄表");
-
+        const collectUpdatedExcerpts = () => {
+            const now = Date.now();
             const items = document.querySelectorAll('.exc-item-text');
             const updatedExcerpts = [];
             items.forEach(el => {
-                const id = parseInt(el.dataset.id);
+                const id = parseInt(el.dataset.id, 10);
                 const text = el.value.trim();
                 if (text) {
-                    updatedExcerpts.push({ id, text, ts: Date.now() });
+                    const origTs = Number(el.dataset.ts);
+                    const unchanged = el.dataset.origText === text && Number.isFinite(origTs) && origTs > 0;
+                    const ts = unchanged ? origTs : now;
+                    el.dataset.origText = text;
+                    el.dataset.ts = String(ts);
+                    updatedExcerpts.push({ id, text, ts });
                 }
             });
+            return updatedExcerpts;
+        };
+
+        document.getElementById('exc-btn-save').onclick = async () => {
+            if (!this.currentBook) return alert("当前未选中任何摘抄表");
+
+            const updatedExcerpts = collectUpdatedExcerpts();
             await ExcerptsSys.overwriteBook(this.currentBook, updatedExcerpts);
 
             const data = await ExcerptsSys.getBookData(this.currentBook);
@@ -214,20 +225,20 @@ export const ExcerptsUIManager = {
                 this.openAndRefresh();
                 return;
             }
+            this.allBooksCache = await ExcerptsSys.getAllBooks();
+            this.renderLeftList();
+            const saveBtn = document.getElementById('exc-btn-save');
+            if (saveBtn) {
+                const prevText = saveBtn.textContent;
+                saveBtn.textContent = '✓ 已保存';
+                setTimeout(() => { saveBtn.textContent = prevText; }, 1200);
+            }
         };
 
         document.getElementById('exc-btn-save-and-copy').onclick = async () => {
             if (!this.currentBook) return alert("当前未选中任何摘抄表");
 
-            const items = document.querySelectorAll('.exc-item-text');
-            const updatedExcerpts = [];
-            items.forEach(el => {
-                const id = parseInt(el.dataset.id);
-                const text = el.value.trim();
-                if (text) {
-                    updatedExcerpts.push({ id, text, ts: Date.now() });
-                }
-            });
+            const updatedExcerpts = collectUpdatedExcerpts();
             await ExcerptsSys.overwriteBook(this.currentBook, updatedExcerpts);
 
             const data = await ExcerptsSys.getBookData(this.currentBook);
@@ -408,6 +419,8 @@ export const ExcerptsUIManager = {
             const textarea = document.createElement('textarea');
             textarea.className = 'exc-item-text';
             textarea.dataset.id = item.id;
+            textarea.dataset.ts = String(item.ts || '');
+            textarea.dataset.origText = String(item.text || '').trim();
             textarea.value = item.text;
 
             textarea.style.cssText = "flex:1; border:none; border-radius:0; padding:0 0 0 15px; margin:0; font-size:14px; color:#334155; resize:none; overflow:hidden; outline:none; line-height:1.7; background:transparent; font-family:inherit; display:block;";

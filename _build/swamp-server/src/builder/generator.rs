@@ -1902,7 +1902,7 @@ fn prepare_manifest(
     let data_idx_json = serde_json::to_string(generated_data_files).unwrap();
 
     let core_list_js = format!(
-        "const BUILD_VERSION = '{}';\nconst FILE_MANIFEST = {{}};\nconst __SWAMP_MANIFEST_GROUPS__ = {};\nObject.entries(__SWAMP_MANIFEST_GROUPS__).forEach(([d, f]) => {{ f.forEach(([n, h, s]) => {{ let src = 'standalone'; if (s === 1) src = 'core-bundle.json'; else if (s === 2) src = 'no_cache'; FILE_MANIFEST[d + n] = {{ hash: h, source: src }}; }}); }});\nconst allFilesToCache = Object.keys(FILE_MANIFEST).filter(p => !p.includes('/src/js/data/fat_data_') && FILE_MANIFEST[p].source !== 'no_cache');\n\nif (typeof window !== 'undefined') {{ window.dataIndex = {}; }}\n",
+        "const BUILD_VERSION = '{}';\nconst FILE_MANIFEST = {{}};\nconst __SWAMP_MANIFEST_GROUPS__ = {};\nObject.entries(__SWAMP_MANIFEST_GROUPS__).forEach(([d, f]) => {{ f.forEach(([n, h, s]) => {{ let src = 'standalone'; if (s === 1) src = 'core-bundle.json'; else if (s === 2) src = 'no_cache'; FILE_MANIFEST[d + n] = {{ hash: h, source: src }}; }}); }});\nconst allFilesToCache = Object.keys(FILE_MANIFEST).filter(p => !p.includes('/src/js/data/fat_data_') && FILE_MANIFEST[p].source !== 'no_cache');\n\nif (typeof window !== 'undefined') {{ window.BUILD_VERSION = BUILD_VERSION; window.FILE_MANIFEST = FILE_MANIFEST; window.dataIndex = {}; }}\n",
         build_version,
         groups_json,
         data_idx_json

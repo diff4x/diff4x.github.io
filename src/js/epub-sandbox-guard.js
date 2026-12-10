@@ -1,13 +1,15 @@
 /**
  * epub-sandbox-guard.js —— Bibi 章节 iframe 沙箱同步守卫（须在 bibi.js 之前同步执行）
- * 强制所有动态创建或解析注入的 <iframe> 锁定 sandbox="allow-same-origin allow-scripts"：
- * 注意：该 sandbox 组合本身不阻止脚本执行或同源访问，仅用于兼容父窗口向章节挂载交互事件，
- * 同时封禁 allow-top-navigation、allow-popups、allow-forms、allow-modals 与 allow-downloads；
- * 章节脚本与外联的实际阻断依赖前置 sanitizer.js（DOMPurify）清洗与 bibi.js 注入的章节 <meta CSP>。
+ * Chromium / Firefox 锁定 sandbox="allow-same-origin"（引擎层封死章节脚本，父窗口交互监听仍正常工作）；
+ * Safari / iOS WebKit 因内核限制自动回退 allow-same-origin allow-scripts，由前置 sanitizer.js 与章节 <meta CSP> 兜底。
  */
 (function () {
     'use strict';
-    const SANDBOX_POLICY = 'allow-same-origin allow-scripts';
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    const isIOS = /\b(?:iPhone|iPad|iPod)\b/i.test(ua) ||
+        (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isSafari = /AppleWebKit\//i.test(ua) && !/(?:Chrome|Chromium|EdgA?|OPR|Firefox|Android)\b/i.test(ua);
+    const SANDBOX_POLICY = (isIOS || isSafari) ? 'allow-same-origin allow-scripts' : 'allow-same-origin';
     const origCreateElement = Document.prototype.createElement;
     const origCreateElementNS = Document.prototype.createElementNS;
     const origSetAttr = Element.prototype.setAttribute;

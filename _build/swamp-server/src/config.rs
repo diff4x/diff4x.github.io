@@ -617,6 +617,80 @@ pub fn save_synonyms_custom_json(cfg: &ServerConfig, raw_json: &str) -> Result<S
     Ok(pretty)
 }
 
+/// 跟踪 TOML 多行字符串（三单引号 / 三双引号）状态；返回 true 表示当前行起始时位于多行字符串内部（应跳过段名与键值匹配）
+fn advance_toml_multiline_state(line: &str, in_ml_literal: &mut bool, in_ml_basic: &mut bool) -> bool {
+    let started_inside = *in_ml_literal || *in_ml_basic;
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut in_single_literal = false;
+    let mut in_single_basic = false;
+
+    while i < len {
+        if *in_ml_literal {
+            if i + 2 < len && bytes[i] == b'\'' && bytes[i + 1] == b'\'' && bytes[i + 2] == b'\'' {
+                *in_ml_literal = false;
+                i += 3;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if *in_ml_basic {
+            if bytes[i] == b'\\' {
+                i += 2;
+            } else if i + 2 < len && bytes[i] == b'"' && bytes[i + 1] == b'"' && bytes[i + 2] == b'"' {
+                *in_ml_basic = false;
+                i += 3;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if in_single_literal {
+            if bytes[i] == b'\'' {
+                in_single_literal = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_single_basic {
+            if bytes[i] == b'\\' {
+                i += 2;
+            } else if bytes[i] == b'"' {
+                in_single_basic = false;
+                i += 1;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        match bytes[i] {
+            b'#' => break,
+            b'\'' => {
+                if i + 2 < len && bytes[i + 1] == b'\'' && bytes[i + 2] == b'\'' {
+                    *in_ml_literal = true;
+                    i += 3;
+                } else {
+                    in_single_literal = true;
+                    i += 1;
+                }
+            }
+            b'"' => {
+                if i + 2 < len && bytes[i + 1] == b'"' && bytes[i + 2] == b'"' {
+                    *in_ml_basic = true;
+                    i += 3;
+                } else {
+                    in_single_basic = true;
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    started_inside
+}
+
 /// 在指定 TOML 文本中更新或插入 `[server]` 段的 `port` 与 `sim_port`，保留原有注释与换行风格，并做 TOML 语法预校验
 pub fn update_toml_server_ports_text(raw: &str, port: u16, sim_port: u16) -> Result<String, String> {
     if port == 0 || sim_port == 0 {
@@ -634,8 +708,13 @@ pub fn update_toml_server_ports_text(raw: &str, port: u16, sim_port: u16) -> Res
     let mut updated_port = false;
     let mut updated_sim = false;
     let mut server_end_idx: Option<usize> = None;
+    let mut in_ml_literal = false;
+    let mut in_ml_basic = false;
 
     for (idx, line) in lines.iter_mut().enumerate() {
+        if advance_toml_multiline_state(line, &mut in_ml_literal, &mut in_ml_basic) {
+            continue;
+        }
         let trimmed = line.trim();
         if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
             if in_server {
@@ -736,7 +815,12 @@ fn update_local_toml_ports_if_overridden(local_path: &Path, port: u16, sim_port:
     let norm = clean.replace("\r\n", "\n");
     let mut lines: Vec<String> = norm.lines().map(|l| l.to_string()).collect();
     let mut cur_sec = String::new();
+    let mut in_ml_literal = false;
+    let mut in_ml_basic = false;
     for line in &mut lines {
+        if advance_toml_multiline_state(line, &mut in_ml_literal, &mut in_ml_basic) {
+            continue;
+        }
         let trimmed = line.trim();
         if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
             cur_sec = trimmed.split('#').next().unwrap_or("").trim().to_string();

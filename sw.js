@@ -2,11 +2,11 @@
  * sw.js —— 站点 Service Worker（离线缓存、增量更新、历史快照留档与版本防撕裂）
  * 运行于 ServiceWorkerGlobalScope；位于仓库根目录，由 gen 原地更新版本号与仿真端口。
  */
-importScripts('/src/js/core-list.js?v=1796888587743');
+importScripts('/src/js/core-list.js?v=1796914432381');
 const _scMeta = typeof FILE_MANIFEST === 'object' && FILE_MANIFEST && FILE_MANIFEST['/src/js/site-core.js'];
 importScripts('/src/js/site-core.js' + (_scMeta && _scMeta.hash ? ('?v=' + _scMeta.hash) : ''));
 
-self.SW_VERSION = '1796888587743';
+self.SW_VERSION = '1796914432381';
 
 // 缓存桶与环境标识
 const CACHE_NAME_CORE = 'core-cache-' + BUILD_VERSION;
@@ -21,6 +21,7 @@ const IS_LOCAL_MODE = (
 const MAX_HTML_SNAPSHOT_HISTORY = 10;   // 单篇 HTML 最多保留历史快照数
 const CORE_BUNDLE_THRESHOLD = 15;       // 变更超过此文件数时走 core-bundle.json 批量解包
 const FETCH_TIMEOUT_MS = 30000;         // 单次资源拉取超时 (ms)
+const MEDIA_BG_CACHE_MAX_BYTES = 80 * 1024 * 1024; // 音视频后台整文件缓存上限 (80 MB)
 
 // 关键资源清单（任一拉取失败即中止 SW 安装）
 const CRITICAL_URLS = new Set([
@@ -129,8 +130,10 @@ const getConnectionType = () => {
 async function fetchWithLock(request, options = {}) {
     const urlStr = typeof request === 'string' ? request : request.url;
 
-    if (inFlightRequests.has(urlStr)) {
-        const sharedResponse = await inFlightRequests.get(urlStr);
+    const existing = inFlightRequests.get(urlStr);
+    if (existing) {
+        existing.waiters++;
+        const sharedResponse = await existing.promise;
         return sharedResponse.clone();
     }
 
@@ -141,7 +144,8 @@ async function fetchWithLock(request, options = {}) {
 
     const fetchOptions = { ...options, signal: controller.signal };
 
-    const fetchPromise = fetch(request, fetchOptions)
+    const entry = { waiters: 0, promise: null };
+    entry.promise = fetch(request, fetchOptions)
         .then(res => {
             clearTimeout(timeoutId);
             inFlightRequests.delete(urlStr);
@@ -153,9 +157,9 @@ async function fetchWithLock(request, options = {}) {
             throw err;
         });
 
-    inFlightRequests.set(urlStr, fetchPromise);
-    const finalResponse = await fetchPromise;
-    return finalResponse.clone();
+    inFlightRequests.set(urlStr, entry);
+    const finalResponse = await entry.promise;
+    return entry.waiters > 0 ? finalResponse.clone() : finalResponse;
 }
 
 async function compressText(text) {
@@ -191,7 +195,11 @@ async function buildRangeResponseFromFull(fullResponse, rangeHeader) {
     const blob = await fullResponse.blob();
     const total = blob.size;
     const parsed = parseSingleByteRange(rangeHeader, total);
-    if (!parsed) return fullResponse;
+    if (!parsed) {
+        const headers = new Headers(fullResponse.headers);
+        headers.set('Content-Length', String(total));
+        return new Response(blob, { status: 200, statusText: 'OK', headers });
+    }
     if (parsed.invalid) {
         return new Response('', {
             status: 416,
@@ -220,8 +228,20 @@ async function cacheFullMediaInBackground(mediaUrl) {
         const cache = await caches.open(CACHE_NAME_MEDIA);
         const existing = await cache.match(mediaUrl);
         if (existing && existing.status === 200) return;
+        try {
+            const headRes = await fetch(new Request(mediaUrl, { method: 'HEAD' }));
+            if (headRes && headRes.ok) {
+                const cl = Number(headRes.headers.get('content-length'));
+                if (Number.isFinite(cl) && cl > MEDIA_BG_CACHE_MAX_BYTES) return;
+            }
+        } catch (_) { }
         const fullRes = await fetch(new Request(mediaUrl, { method: 'GET' }));
         if (fullRes && fullRes.status === 200) {
+            const cl = Number(fullRes.headers.get('content-length'));
+            if (Number.isFinite(cl) && cl > MEDIA_BG_CACHE_MAX_BYTES) {
+                try { if (fullRes.body) await fullRes.body.cancel(); } catch (_) { }
+                return;
+            }
             await cache.put(mediaUrl, fullRes);
         }
     } catch (err) {
@@ -378,7 +398,7 @@ self.addEventListener('install', event => {
                 }
             }
 
-            if (lastCacheName && oldMeta && oldMeta.hash !== meta.hash && url.startsWith('/html/')) {
+            if (lastCacheName && oldMeta && oldMeta.hash !== meta.hash && (url.startsWith('/html/') || url.toLowerCase().endsWith('.md'))) {
                 let preReadOldText = null;
                 try {
                     const lastCache = await caches.open(lastCacheName);

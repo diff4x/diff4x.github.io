@@ -320,11 +320,12 @@ export function createCommentsModule(ctx) {
     }
 
     async function syncComments() {
-        if (window._commentSyncing || !navigator.onLine) return;
+        const repo = (typeof data_repo === 'string' ? data_repo : (window.data_repo || '')).trim();
+        if (!repo || window._commentSyncing || !navigator.onLine) return;
         window._commentSyncing = true;
         window._lastCommentSyncAt = Date.now();
         try {
-            const res = await fetch(`https://raw.githubusercontent.com/${data_repo}/main/comments.json`, { cache: 'no-cache' });
+            const res = await fetch(`https://raw.githubusercontent.com/${repo}/main/comments.json`, { cache: 'no-cache' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const json = await res.json();
             const raw = Array.isArray(json && json.comments) ? json.comments : [];
@@ -366,7 +367,8 @@ export function createCommentsModule(ctx) {
     }
 
     function startCommentSync() {
-        if (window._commentSyncStarted) return;
+        const repo = (typeof data_repo === 'string' ? data_repo : (window.data_repo || '')).trim();
+        if (!repo || window._commentSyncStarted) return;
         window._commentSyncStarted = true;
 
         (async () => {

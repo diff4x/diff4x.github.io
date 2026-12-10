@@ -1509,6 +1509,24 @@ pub fn run_selftest_with_logger(logs: Option<&LogBus>) -> Result<(), String> {
             && crate::services::pack_apply::requires_diff_review_rel("html/note.html")
             && !crate::services::pack_apply::requires_diff_review_rel("src/css/content.css"),
     );
+    check(
+        "keep-single-multilabel-diary",
+        crate::media::keep2html::resolve_keep_single_labels(&["single", "日记", "2026"])
+            == Some(("日记|2026".to_string(), true))
+            && crate::media::keep2html::resolve_keep_single_labels(&["随笔", "日记", "single"])
+                == Some(("日记|随笔".to_string(), true))
+            && crate::media::keep2html::resolve_keep_single_labels(&["single", "技术"])
+                == Some(("技术".to_string(), false))
+            && crate::media::keep2html::resolve_keep_single_labels(&["日记", "2026"]).is_none()
+            && crate::media::keep2html::resolve_keep_single_labels(&["single"]).is_none(),
+    );
+    let ml_toml = "[synonyms]\ncustom_json = '''\n[server]\nport = 1111\nsim_port = 2222\n'''\n\n[server]\nport = 8000\nsim_port = 9000\n";
+    let ml_out = crate::config::update_toml_server_ports_text(ml_toml, 8081, 9091).unwrap_or_default();
+    check(
+        "config-ports-ignore-multiline-literal",
+        ml_out.contains("custom_json = '''\n[server]\nport = 1111\nsim_port = 2222\n'''")
+            && ml_out.contains("\n[server]\nport = 8081\nsim_port = 9091\n"),
+    );
 
     if fails > 0 {
         Err(format!("自检未通过: {} 项失败", fails))

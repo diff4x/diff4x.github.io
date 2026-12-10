@@ -1239,6 +1239,17 @@ async function jumpToEpubHit(hitIndex) {
         prepareItemForSearch(item);
     }
 
+    const needNodeRefresh = !item.IsPlaceholder && item.contentDocument && (
+        !itemData.nodes.length || !itemData.nodes[0].node || !itemData.nodes[0].node.isConnected
+    );
+    if (needNodeRefresh) {
+        prepareItemForSearch(item);
+        const extracted = extractItemText(item);
+        itemData.text = extracted.text;
+        itemData.nodes = extracted.nodes;
+        itemData.anchorOffsets = extracted.anchorOffsets;
+    }
+
     const ranges = mapSpanToItemRanges(itemData, hit.localStart, hit.localEnd);
     paintItemHighlights(hit.itemIndex);
 

@@ -231,6 +231,13 @@ if (window.top && window.top.VirtualCursor) {
                     st.remove();
                 }
             });
+            htmlClone.querySelectorAll('.tp-hover').forEach(el => {
+                el.classList.remove('tp-hover');
+                if (!el.getAttribute('class')?.trim()) el.removeAttribute('class');
+            });
+            htmlClone.querySelectorAll('[data-touchpad-hover]').forEach(el => {
+                el.removeAttribute('data-touchpad-hover');
+            });
             ['data-content-theme', 'data-h-style', 'data-lv0-style', 'data-lv-width'].forEach(attr => {
                 htmlClone.removeAttribute(attr);
             });

@@ -1143,6 +1143,49 @@ unsafe extern "system" fn wnd_proc(
                 if !old_mono.is_null() {
                     windows_sys::Win32::Graphics::Gdi::DeleteObject(old_mono);
                 }
+
+                let new_gb = win_helpers::build_orb_hicon(win_helpers::sc(32, new_dpi), true);
+                let new_gs = win_helpers::build_orb_hicon(win_helpers::sc(16, new_dpi), true);
+                let new_rb = win_helpers::build_orb_hicon(win_helpers::sc(32, new_dpi), false);
+                let new_rs = win_helpers::build_orb_hicon(win_helpers::sc(16, new_dpi), false);
+                let old_gb = std::mem::replace(&mut g.icon_green_big, new_gb);
+                let old_gs = std::mem::replace(&mut g.icon_green_small, new_gs);
+                let old_rb = std::mem::replace(&mut g.icon_red_big, new_rb);
+                let old_rs = std::mem::replace(&mut g.icon_red_small, new_rs);
+                let (cur_big, cur_small) = if g.last_vpn_online == Some(true) {
+                    (g.icon_green_big, g.icon_green_small)
+                } else {
+                    (g.icon_red_big, g.icon_red_small)
+                };
+                SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, cur_big as LPARAM);
+                SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, cur_small as LPARAM);
+                modify_tray_icon(g, hwnd);
+                for old_ic in [old_gb, old_gs, old_rb, old_rs] {
+                    if !old_ic.is_null() {
+                        DestroyIcon(old_ic);
+                    }
+                }
+
+                for (tv, slot) in [
+                    (g.hwnd_tv_pack, &mut g.himl_pack),
+                    (g.hwnd_tv_apply, &mut g.himl_apply),
+                    (g.hwnd_tv_backup, &mut g.himl_backup),
+                    (g.hwnd_tv_downloads, &mut g.himl_downloads),
+                ] {
+                    let new_himl = win_helpers::build_tristate_imagelist(new_dpi);
+                    if !tv.is_null() {
+                        SendMessageW(
+                            tv,
+                            TVM_SETIMAGELIST,
+                            TVSIL_STATE as WPARAM,
+                            new_himl as LPARAM,
+                        );
+                    }
+                    let old_himl = std::mem::replace(slot, new_himl);
+                    if old_himl != 0 {
+                        ImageList_Destroy(old_himl);
+                    }
+                }
             }
             if lparam != 0 {
                 let suggested = &*(lparam as *const RECT);
@@ -1199,6 +1242,9 @@ unsafe extern "system" fn wnd_proc(
             let taken = g.mailbox.pack_result.lock().ok().and_then(|mut s| s.take());
             if let Some((files, presets_val)) = taken {
                 g.pack_all_files = files;
+                let valid_rels: HashSet<&str> =
+                    g.pack_all_files.iter().map(|f| f.rel.as_str()).collect();
+                g.pack_checked.retain(|r| valid_rels.contains(r.as_str()));
                 if let Some(sr) = presets_val.get("skipApplyDocRegex").and_then(|v| v.as_str()) {
                     g.pack_skip_regex = sr.to_string();
                 }

@@ -731,7 +731,10 @@ function buildCheckboxGroup(key, el, getter, map) {
     if (v != null) set.add(String(v));
   });
 
-  [...set].sort().forEach(v => {
+  const sortedVals = (key === 'y' || key === 'm' || key === 'd')
+    ? [...set].sort((a, b) => Number(a) - Number(b))
+    : [...set].sort();
+  sortedVals.forEach(v => {
     const label = map ? map[v] : v;
     const checked = filterState[key].has(v) ? 'checked' : '';
     el.innerHTML += `

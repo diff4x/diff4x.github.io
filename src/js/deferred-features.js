@@ -246,6 +246,21 @@ export async function showChangelog(ctx, opts = {}) {
         makeDraggable('#changelog-popup', '#changelog-header');
 
         content.addEventListener('click', (e) => {
+            const diffBadge = e.target.closest('.log-link-diff');
+            if (diffBadge) {
+                const dPath = diffBadge.dataset.path || '';
+                const src = dPath.startsWith('/') ? dPath : ('/' + dPath);
+                const onlineUrl = resolveOnlineMdUrl(src);
+                const fileName = src.split('/').pop() || 'Markdown';
+                import('./md-viewer.js').then(m => m.openMdPopup({
+                    src,
+                    title: fileName,
+                    onlineUrl,
+                    openDiff: true
+                }));
+                return;
+            }
+
             const link = e.target.closest('.log-link');
             if (!link) return;
             const path = link.dataset.path;
@@ -332,6 +347,16 @@ async function buildFilesHtml(ctx) {
     let seenPaths = new Set();
 
     const privatePaths = collectPrivatePaths();
+    const mdSnapKeys = new Set();
+    try {
+        const snapKeys = await ctx.dbProxy.getAllKeys('html_snapshots');
+        if (Array.isArray(snapKeys)) {
+            for (const k of snapKeys) {
+                const s = String(k || '').toLowerCase();
+                if (s.endsWith('.md')) mdSnapKeys.add(s.startsWith('/') ? s : ('/' + s));
+            }
+        }
+    } catch (_) { }
 
     logs.forEach(log => {
         if (lastTs !== null && (lastTs - log.ts > 60000)) {
@@ -398,7 +423,11 @@ async function buildFilesHtml(ctx) {
                 if (!seenPaths.has(dedupKey)) {
                     seenPaths.add(dedupKey);
                     if (isAddOrUpdate) {
-                        const linkHtml = `<span class="log-link" data-path="${escapeHtml(cleanPath)}" data-bucket="md" style="cursor: pointer; text-decoration: underline; font-weight: bold;" title="点击弹窗阅读 Markdown（中击跳转线上）">${safeDisplay}</span>`;
+                        const hasSnap = mdSnapKeys.has(cleanPath.toLowerCase());
+                        const diffTag = hasSnap
+                            ? ` <span class="log-link-diff" data-path="${escapeHtml(cleanPath)}" style="cursor: pointer; color: #059669; font-weight: bold; text-decoration: none;" title="直接以 Diff 对比模式查看更新内容">[diff]</span>`
+                            : '';
+                        const linkHtml = `<span class="log-link" data-path="${escapeHtml(cleanPath)}" data-bucket="md" style="cursor: pointer; text-decoration: underline; font-weight: bold;" title="点击弹窗阅读 Markdown（中击跳转线上）">${safeDisplay}</span>${diffTag}`;
                         const pos = safeLogMsg.lastIndexOf(safeDisplay);
                         if (pos !== -1) {
                             msgHtml = safeLogMsg.slice(0, pos) + linkHtml + safeLogMsg.slice(pos + safeDisplay.length);
@@ -636,9 +665,13 @@ const restoreData = async (data, selections) => {
         const sc = window.SiteCore || (window.top && window.top.SiteCore);
         store.favList = sc ? sc.sanitizeAudioList(data.favList) : [];
     }
-    if (selections.includes('marks') && data.marks !== undefined) store.ss_marks_lifepod = data.marks;
+    if (selections.includes('marks') && Array.isArray(data.marks)) {
+        store.ss_marks_lifepod = data.marks.filter(x => typeof x === 'string' && x);
+    }
     if (selections.includes('last_li_a')) {
-        if (data.last_li_a !== undefined) store.last_li_a = data.last_li_a;
+        if (Array.isArray(data.last_li_a)) {
+            store.last_li_a = data.last_li_a.filter(x => typeof x === 'string' && x);
+        }
         if (Array.isArray(data.pinned_history)) {
             const seen = new Set();
             const cleanPinned = [];
@@ -654,8 +687,12 @@ const restoreData = async (data, selections) => {
     }
     if (selections.includes('layout') && data.layout_content_flex !== undefined) store.layout_content_flex = data.layout_content_flex;
     if (selections.includes('layout') && data.layout_side_flex !== undefined) store.layout_side_flex = data.layout_side_flex;
-    if (selections.includes('positions') && data.positions !== undefined) store.positions = data.positions;
-    if (selections.includes('searchHistory') && data.searchHistory !== undefined) store.searchHistory = data.searchHistory;
+    if (selections.includes('positions') && data.positions && typeof data.positions === 'object' && !Array.isArray(data.positions)) {
+        store.positions = data.positions;
+    }
+    if (selections.includes('searchHistory') && Array.isArray(data.searchHistory)) {
+        store.searchHistory = data.searchHistory.filter(x => x && typeof x === 'object' && typeof x.keyword === 'string');
+    }
     if (selections.includes('prefs')) {
         if (data.wallpaper_config !== undefined) {
             const sc = window.SiteCore || (window.top && window.top.SiteCore);
@@ -681,11 +718,32 @@ const restoreData = async (data, selections) => {
             if (typeof k === 'string' && k.startsWith('txt.history') && typeof v === 'string') localStorage.setItem(k, v);
         }
     }
-    if (selections.includes('excerpts') && data.excerpts_backup !== undefined && typeof ExcerptsSys !== 'undefined') {
+    if (
+        selections.includes('excerpts') &&
+        data.excerpts_backup &&
+        typeof data.excerpts_backup === 'object' &&
+        !Array.isArray(data.excerpts_backup) &&
+        typeof ExcerptsSys !== 'undefined'
+    ) {
+        const validBooks = [];
+        for (const [bookName, bookObj] of Object.entries(data.excerpts_backup)) {
+            if (!bookName || !bookObj || typeof bookObj !== 'object' || Array.isArray(bookObj)) continue;
+            if (!Array.isArray(bookObj.excerpts)) continue;
+            validBooks.push([bookName, bookObj]);
+        }
         try {
             const db = await ExcerptsSys.init();
-            await new Promise((res, rej) => { const txClear = db.transaction(ExcerptsSys.storeName, 'readwrite'); txClear.objectStore(ExcerptsSys.storeName).clear(); txClear.oncomplete = () => res(); txClear.onerror = () => rej(txClear.error); });
-            await new Promise((res, rej) => { const txPut = db.transaction(ExcerptsSys.storeName, 'readwrite'); const storePut = txPut.objectStore(ExcerptsSys.storeName); for (const [bookName, bookObj] of Object.entries(data.excerpts_backup)) { storePut.put(bookObj, bookName); } txPut.oncomplete = () => res(); txPut.onerror = () => rej(txPut.error); });
+            await new Promise((res, rej) => {
+                const tx = db.transaction(ExcerptsSys.storeName, 'readwrite');
+                const os = tx.objectStore(ExcerptsSys.storeName);
+                os.clear();
+                for (const [bookName, bookObj] of validBooks) {
+                    os.put(bookObj, bookName);
+                }
+                tx.oncomplete = () => res();
+                tx.onerror = () => rej(tx.error);
+                tx.onabort = () => rej(tx.error || new Error('ExcerptsDB 恢复事务中止'));
+            });
         } catch (err) { console.error("恢复失败: ", err); }
     }
 };
@@ -902,11 +960,23 @@ export function showGlobalBookmarkMenu(x, y, source) {
     if (links.length === 0) {
         return;
     } else {
+        const isSafeMenuHref = (raw) => {
+            if (typeof raw !== 'string') return false;
+            const s = raw.trim();
+            if (!s || /[\x00-\x1F\x7F]/.test(s) || /^\/\//.test(s)) return false;
+            if (/^https?:/i.test(s)) {
+                try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch (_) { return false; }
+            }
+            if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return false;
+            return true;
+        };
         links.forEach(item => {
+            if (!item || !isSafeMenuHref(item.href)) return;
             const a = document.createElement("a");
-            a.href = item.href;
+            a.href = item.href.trim();
             a.target = item.target || "_blank";
-            a.textContent = item.text;
+            a.rel = "noopener noreferrer";
+            a.textContent = String(item.text ?? '');
             a.style.cssText = `
                 display: block; padding: 4px 16px; color: #f8fafc; text-decoration: none;
                 white-space: nowrap; transition: background 0.2s; cursor: pointer;

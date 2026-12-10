@@ -218,10 +218,10 @@ load_model.bat 4p | 免重载仅刷新创意写作默认配置与 auto-qwen4-cre
                 如果涉及原版 Qwen-Image-2.1 预训练阶段本身就被清洗掉、底模从未学过的极端或特定细分画面，单靠去审查的 Heretic 文本编码器无法让底模凭空画出没见过的结构，这类场景需要再外挂对应的专精 LoRA 才能补齐表现力
     qwen_image_2.1_vae_bf16.safetensors
         D:\Protable\ComfyUI_windows_portable\ComfyUI\models\vae\
-            做过权重消融（Abliterated）：通过 Heretic v1.3.0 移除了隐藏层中的拒绝方向，拒绝率从原版 100% 降至约 6% 且几乎不损理解能力（KL 散度仅 0.0314）；safetensors 格式同时完整保留了视觉理解能力
+            纯潜空间编解码器，本身不存在任何内容审查机制
     qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors
         D:\Protable\ComfyUI_windows_portable\ComfyUI\models\text_encoders\
-            纯潜空间编解码器，本身不存在任何内容审查机制
+            做过权重消融（Abliterated）：通过 Heretic v1.3.0 移除了隐藏层中的拒绝方向，拒绝率从原版 100% 降至约 6% 且几乎不损理解能力（KL 散度仅 0.0314）；safetensors 格式同时完整保留了视觉理解能力
 
 关于chrome下载huggingface大型资源对方中途报403导致流量吐血的问题, 改用它自家的hf并禁用xet, 外部python安装huggingface_hub 
 <code batch>
@@ -247,22 +247,30 @@ D:\Protable\ComfyUI_windows_portable\python_embeded\python.exe -m pip install -r
 </code>
 
 ### 基本设置
-运行D:\Protable\ComfyUI_windows_portable\run_nvidia_gpu.bat调出浏览器本地8188端口
+修改启动脚本 run_nvidia_gpu.bat 目录参数
+<code batch>
+.\python_embeded\python.exe -s ComfyUI\main.py --windows-standalone-build ^
+  --input-directory "D:\tmp\ComfyUI\input" ^
+  --output-directory "D:\tmp\ComfyUI\output" ^
+  --user-directory "D:\Dropbox\toolkit\cfg\ComfyUI"
+pause
+</code>
+运行脚本调出浏览器本地8188端口
 模板找Qwen-Image 2.1 Image Edit
 进入Image Edit (Qwen Image 2.1)图块子集,node搜索gguf找到Unet Loader (GGUF), 更改连线删除原图块, 搜索Load CLIP,类型qwen_image连线至Generate Text删除原图块
 回到Image Edit (Qwen Image 2.1)主图块, 改选unet_name等等标红位置
-存档为workflow_v0.json再进行后续调校, 位于D:\Protable\ComfyUI_windows_portable\ComfyUI\user\default\workflows, 每次有效改动后另存为v1、v2..,不要覆盖v0
 
 ## 参数要点
-ComfyUI 的显存特征与跑 Qwen3.6-35B 完全不同, ComfyUI 采用分阶段驻留机制——先加载 9.35 GB 文本编码器算完条件并卸载回你充裕的 48 GB DDR5 内存，再把 7.6 GB 的 Q8_0 UNet 整块放进 12 GB 显存单独采样。因此 7.6 GB 主模型可以 100% 装进 5070 Ti 显存满速跑，真正决定 12 GB 显存是否爆内存、掉速或假死的，是前缀 KV 缓存、分辨率、参考图数量与 CFG。
+ComfyUI 的显存特征与跑 Qwen4-35B 完全不同, ComfyUI 采用分阶段驻留机制——先加载 9.35 GB 文本编码器算完条件并卸载回你充裕的 48 GB DDR5 内存，再把 7.6 GB 的 Q8_0 UNet 整块放进 12 GB 显存单独采样。因此 7.6 GB 主模型可以 100% 装进 5070 Ti 显存满速跑，真正决定 12 GB 显存是否爆内存、掉速或假死的，是前缀 KV 缓存、分辨率、参考图数量与 CFG。
 
 ## 三套工作流联动出图流程
-    先用 v1 快速验证构图（workflow_v1_fast_edit_clean.json）
+    纯净底模版为 _clean.json，需启用外挂 LoRA 时直接切换至对应的 _lora.json（见下文“外挂LoRA”章节）
+    先用 v1 快速验证构图（workflow_v1_fast_edit_clean.json / workflow_v1_fast_edit_lora.json）
         保持 cfg 为 1 且 negative_prompt 留空，套用 positive_prompt 模板高速抽卡，先拿到自然姿势与构图（速度为 v2 的两倍）
-    有瑕疵时切 v2 定点排雷（workflow_v2_detail_cfg2_clean.json）
+    有瑕疵时切 v2 定点排雷（workflow_v2_detail_cfg2_clean.json / workflow_v2_detail_cfg2_lora.json）
         锁定刚才的 seed，复制对应故障场景的排雷词填入 negative_prompt，并在开头补上要彻底消除的具体旧元素名称
         例如狗换猫后边缘残留狗耳或手部别扭，可填：小狗特征，狗耳，狗毛残留，畸形手指，多指少指，手指粘连
-    无瑕疵直接切 v3 出 2K 终稿（workflow_v3_final_2k_clean.json）
+    无瑕疵直接切 v3 出 2K 终稿（workflow_v3_final_2k_clean.json / workflow_v3_final_2k_lora.json）
         保持 cfg 为 1、清空 negative_prompt，沿用同一 seed 渲染最终 2K 成品
 
 ### 编码特性与字段职责
@@ -387,10 +395,8 @@ LM Studio 视觉领悟
     词穷时可先在 LM Studio 用 Qwen3.6-35B 扩写为连贯中文描述，卸载后再贴入 ComfyUI 出图
 
 ## 外挂LoRA
-LoRA（Low-Rank Adaptation，低秩适配）是外挂在主模型上的轻量化权重补丁, 本质是将底模分布向特定方向拉偏，通过极小矩阵记录微调差值，推理时动态叠加到主模型，支持即插即用与权重强度调节，多 LoRA 叠挂或强度过高（如超过 1.0）时，会削弱底模的原生能力, 加速类 LoRA 往往伴随轻微的极细纹理或画面多样性损失，建议抽卡阶段开加速、出终稿时关闭加速或压低权重
+LoRA（Low-Rank Adaptation，低秩适配）是外挂在主模型上的轻量化权重补丁，本质是将底模分布向特定方向拉偏，通过极小矩阵记录微调差值，推理时动态叠加到主模型，支持即插即用与权重强度调节。多 LoRA 叠挂或强度过高（如超过 1.0）时，会削弱底模的原生能力；加速类 LoRA 往往伴随轻微的极细纹理或画面多样性损失，建议抽卡阶段开加速、出终稿时关闭加速或压低权重。
 
-在子图内预埋单个 LoraLoaderModelOnly 节点（位于 UnetLoaderGGUF 之后、QwenImage21Cache 之前），将 lora_name 与 strength_model 两个输入口透出至外层主卡片
-日常不用 LoRA 时直接将 strength_model 设为 0，即可无损直通原底模，无需为此另存多套工作流
 ### 应用场景
 <p th>
 应用类型 | 核心作用 | 实用举例
@@ -400,32 +406,111 @@ LoRA（Low-Rank Adaptation，低秩适配）是外挂在主模型上的轻量化
 固定角色或物体 | 不传参考图即可靠关键词稳定复现主体 | 固定虚拟人物面部、特定 IP 角色或固定款式商品道具
 局部结构与构图微调 | 专项提升高频翻车细节 | 强化手部结构、光影对比、景深镜头感或排版文字清晰度
 </p>
-### 外挂条件
+
+### 外挂条件与手工接入方法
 底层架构与版本严格匹配
     LoRA 的层名与维度与底模绑定，必须下载明确标注适配 Qwen-Image 2.1 的版本
     SD1.5、SDXL、Flux 及其他版本 Qwen-Image 的 LoRA 均不可混用，强行加载会触发 key not loaded 无效、报错或出花屏
 放入指定模型目录
     将 safetensors 格式文件放入 D:\Protable\ComfyUI_windows_portable\ComfyUI\models\loras\
     支持自建子文件夹分类，重启 ComfyUI 或按 R 刷新节点列表即可识别
-正确串接加载节点与位置
-    现代图像模型 LoRA 绝大多数仅微调扩散主干，不改动文本编码器
-    双击进入子图，在 UnetLoaderGGUF（节点 503）与 QwenImage21Cache（节点 469）之间串入内置节点 LoraLoaderModelOnly
-    必须置于 Cache 节点之前，确保缓存接管的是已打补丁的模型；仅当作者说明同时微调文本编码器时，才改用带 CLIP 接口的 LoraLoader
+子图串接原生节点与外露面板（零插件依赖）
+    现代图像模型 LoRA 绝大多数仅微调扩散主干，不改动 qwen3-vl-8b 文本编码器，优先使用原生 LoraLoaderModelOnly 节点；仅当作者明确说明同时微调文本编码器时，才改用带 CLIP 接口的 LoraLoader
+    双击画布上 Image Edit (Qwen Image 2.1) 子图标题栏进入内部视图
+    在 Models 分组的 UnetLoaderGGUF（节点 503）与 Sampling 分组的 QwenImage21Cache（节点 469）之间，按需串联 2 至 5 个原生 LoraLoaderModelOnly 节点
+        连线路径：UnetLoaderGGUF [MODEL] → LoraLoaderModelOnly #1 ~ #N [model → MODEL] → QwenImage21Cache [model]
+        必须置于 QwenImage21Cache 之前，确保缓存接管的是已打补丁的模型
+    在每个 LoraLoaderModelOnly 节点上右键，将 lora_name 与 strength_model 转为输入端口并拖连至子图左侧 Input Node（或在外层选中子图点 Edit Subgraph Widgets 勾选外露），返回主画布即可直接切换文件与调强度
+    ComfyUI 原生逻辑中，strength_model 设为 0.0 时自动跳过该 LoRA 的文件读取与权重合并（零显存与耗时开销），日常无需删改连线；也可进子图选中节点按 Ctrl + B 旁路
+    修改完成后另存为带 _lora 后缀的新 JSON，不要覆盖原 _clean 工作流
 配齐触发词与控制权重强度
     部分角色或概念 LoRA 需在 positive_prompt 中写入作者指定的触发词（Trigger Words）才能激活
     权重强度（strength_model）通常从 0.6 至 0.8 起步测试；同时串联多个 LoRA 时须压低各自强度，防止权重打架导致过曝或崩坏
 
-D:\Protable\ComfyUI_windows_portable\ComfyUI\models\loras\
+### 已下载 LoRA 清单与三套外挂版工作流
+本地模型目录：D:\Protable\ComfyUI_windows_portable\ComfyUI\models\loras\
     chatrlabs-omni-lora-v0.1-bf16.safetensors
-        全姿态增强
+        全姿态与无审查综合增强（Rank-128，约 671 MB）
     NSFW-Qwen-Lora.safetensors
         成人向概念补全
     qwen-image-2.1-fix-1.0-comfy.safetensors
-        画质与细节修复
-    qwen_image_2.1_turbo_lora_fro_153mb_bf16.safetensors
-        精简版 8 步 Turbo LoRA
+        画质与杂色细节修复
     Qwen-Image-2.1-Natural-Exposure-LoRA-4000.safetensors
-        曝光修正
+        曝光均衡修正
+    qwen_image_2.1_turbo_lora_fro_153mb_bf16.safetensors
+        精简版 8 步 Turbo 加速 LoRA
+
+三套直用 LoRA 工作流（基于纯净版改造）
+    workflow_v1_fast_edit_lora.json（输出前缀：Qwen_image_2.1_v1_fast_lora）
+    workflow_v2_detail_cfg2_lora.json（输出前缀：Qwen_image_2.1_v2_detail_lora）
+    workflow_v3_final_2k_lora.json（输出前缀：Qwen_image_2.1_v3_2k_lora）
+    内置结构说明
+        纯原生节点零额外插件；子图更名为 Image Edit (Qwen Image 2.1 + LoRA) 并使用独立新 UUID，可与原 _clean 工作流多标签页并开而不串配置
+        子图内部在 UnetLoaderGGUF（503）与 QwenImage21Cache（469）之间串联 5 个 LoraLoaderModelOnly（节点 511 至 515），完整保留原有的分辨率、CFG、步数及 cache_device=cpu、dtype=int8 显存缓存设置
+        全部 5 组 LoRA 下拉框与强度滑块已暴露在外层主卡片底部，强度保持 0.0 即自动零开销跳过
+
+外层主卡片 5 槽位预设配置
+<p th>
+外层槽位 | 已预填 LoRA 文件 | v1 默认强度 | v2 / v3 默认强度 | 实用调节建议
+lora_1 (Omni 全姿态) | chatrlabs-omni-lora-v0.1-bf16.safetensors | 0.0 | 0.0 | 需要姿态或无审查增强时调至 0.7 ~ 0.9（三套保持一致）
+lora_2 (NSFW 补全) | NSFW-Qwen-Lora.safetensors | 0.0 | 0.0 | 需要补全细分概念时调至 0.6 ~ 0.8（与 Omni 同开时两者之和 ≤ 1.5）
+lora_3 (Fix 画质修复) | qwen-image-2.1-fix-1.0-comfy.safetensors | 0.0 | 0.6 | v2 / v3 默认开启收敛噪点；若需查看纯底模效果可归 0
+lora_4 (Exposure 曝光) | Qwen-Image-2.1-Natural-Exposure-LoRA-4000.safetensors | 0.0 | 0.0 | 仅当成图过曝或欠曝时单开 0.6 ~ 1.0 做二次返修
+lora_5 (Turbo 8步) | qwen_image_2.1_turbo_lora_fro_153mb_bf16.safetensors | 0.0 | 0.0 | 仅限 v1 极速抽卡时拉到 1.0 并将 steps 改为 8
+</p>
+
+导入与首次验证要点
+    若 ComfyUI 在下载 LoRA 前已启动，拖入 JSON 后先按一次键盘 R 刷新节点列表，避免下拉框提示找不到 safetensors 文件
+    首轮测试可先在 v1 中只将 lora_3（fix-1.0）调至 0.6、其余槽位保持 0.0 跑一次出图，核验控制台无红色报错且正常应用 LoRA 权重
+
+### 5 个 LoRA 分工与三套工作流参数搭配
+使用原则
+    5 个 LoRA 定位不同，禁止全部同时开启
+    按阶段和画面需求按需组合，同时激活数量控制在 2 ~ 3 个以内
+分工与推荐强度
+<p th>
+LoRA 文件名 | 定位 | 推荐强度 | 适用阶段 | 关键参数与注意事项
+qwen_image_2.1_turbo_lora_fro_153mb_bf16.safetensors | 8 步加速 | 1.0 | 仅限 v1 快速试词 | 开启时必须将 steps 降为 8，保持 cfg=1、负向留空；切 v2 高 CFG 排雷时务必关闭
+chatrlabs-omni-lora-v0.1-bf16.safetensors | 全姿态与无审查综合增强 | 0.7 ~ 1.0 | v1 / v2 / v3 全程一致 | 强拉到 1.0 时皮肤偶发轻微过锐或细噪点；切 v2（cfg 2 ~ 4）配合负向词效果最稳
+NSFW-Qwen-Lora.safetensors | 成人向概念补全 | 0.6 ~ 0.9 | v1 / v2 / v3 全程一致 | 权重过高易损失原图人脸一致性；与 Omni 同开时两者强度之和控制在 1.2 ~ 1.5 以内
+qwen-image-2.1-fix-1.0-comfy.safetensors | 画质与杂色细节修复 | 0.5 ~ 0.8 | v2 / v3 重点开启 | 专门收敛底模噪点和涂抹感，几乎不改变构图，适合精修与 2K 终稿阶段补加
+Qwen-Image-2.1-Natural-Exposure-LoRA-4000.safetensors | 曝光均衡修复 | 0.6 ~ 1.0 | 按需单独返修 | 平时关闭；仅在成图过曝或欠曝时单开，并配合曝光修正触发词做二次编辑
+</p>
+
+曝光修正触发词
+<code text>
+Transform the image with balanced neutral exposure.
+</code>
+
+三套工作流参数与 LoRA 组合
+<p th>
+工作流阶段 | 默认分辨率 | 步数与 CFG | 负向提示词 | 推荐 LoRA 组合策略
+v1 快速验证（workflow_v1_fast_edit_lora.json） | 1024 | 25 步（开 Turbo 改 8 步），cfg=1 | 留空 | 需同 Seed 联动时保持 lora_5=0，只开核心内容 LoRA（lora_1 或 lora_2）；仅做极速抽卡时可开 lora_5=1.0
+v2 定点排雷（workflow_v2_detail_cfg2_lora.json） | 1024 | 35 步，cfg=2（配 Omni 可调 2 ~ 4） | 填排雷词与旧元素名 | 保持 lora_5=0；同步 v1 的 lora_1 / lora_2 强度，沿用默认开启的 lora_3（fix-1.0，0.5 ~ 0.8）
+v3 2K 终稿（workflow_v3_final_2k_lora.json） | 2048 | 30 步，cfg=1 | 留空 | 保持 lora_5=0；沿用同 Seed 与 lora_1 / lora_2 强度，配合默认开启的 lora_3（0.5 ~ 0.8）提升细腻度
+按需曝光返修（独立二次编辑） | 沿用原图 | 沿用当前阶段常规设置 | 留空 | 仅单开 lora_4（Natural-Exposure-LoRA-4000，0.6 ~ 1.0），其余槽位归 0，正向提示词加入曝光修正触发词
+</p>
+
+### 联动与显存避坑要点
+Turbo LoRA 与锁 Seed 冲突处理
+    冲突原因
+        v1 开启 8 步 Turbo 后，切到 v2 或 v3 关闭 Turbo 并恢复 30 ~ 35 步时，采样轨迹完全不同，同 Seed 的构图会发生明显偏移
+    策略一：严格同 Seed 无缝衔接（推荐）
+        v1 / v2 / v3 三套全程保持 lora_5（Turbo）为 0.0
+        三套工作流保持核心内容 LoRA（lora_1 / lora_2）的开关与强度完全一致
+        仅在 v2 精修和 v3 2K 终稿时配合默认开启的 lora_3（fix-1.0）
+    策略二：极速抽卡加垫图精修
+        v1 将 lora_5 设为 1.0、steps 设为 8、cfg=1、负向留空，高速抽卡筛选构图
+        选出构图最满意的成图，重新拖入 LoadImage 作为参考图
+        切 v2 或 v3（保持 lora_5=0.0）执行细节排雷与 2K 精修
+Omni 与 NSFW 叠加避坑
+    chatrlabs-omni-lora-v0.1 为 Rank-128 大权重 LoRA（约 671 MB），已覆盖无审查与人体姿态增强
+    避免与 NSFW-Qwen-Lora 同时拉满 1.0，否则容易出现肤色油腻或局部过锐
+    优先单开其一；确需叠加时以 Omni 0.7 配合 NSFW 0.6 起步微调，两者权重之和不超过 1.5
+12GB 显存与 2K 终稿控制
+    RTX 5070 Ti Laptop 12GB 搭配 Q8_0 GGUF 模型时，BF16 LoRA 主要增加首轮权重合并耗时与系统内存占用（48 GB DDR5 足够应对）
+    在 v3 的 2048 分辨率下，同时激活的 LoRA 不超过 2 ~ 3 个
+    保持子图缓存参数 cache_device 为 cpu、dtype 为 int8，避免爆显存
 </pre>
  </body>
 </html>

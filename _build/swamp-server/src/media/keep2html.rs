@@ -30,6 +30,38 @@ pub(crate) fn is_diary_category(category: &str) -> bool {
     category.split('|').any(|seg| seg.trim() == "日记")
 }
 
+/// 解析 Keep `single` 模式标签列表：须含 `single` 且至少有一个非空分类标签；
+/// 多标签按去重稳定顺序拼为 `|` 分类链，只要任一标签命中“日记”分段即置于链首并强制 `is_diary = true`
+pub(crate) fn resolve_keep_single_labels(labels: &[&str]) -> Option<(String, bool)> {
+    let mut has_single = false;
+    let mut diary_cats: Vec<&str> = Vec::new();
+    let mut other_cats: Vec<&str> = Vec::new();
+    for raw in labels {
+        let name = raw.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name == "single" {
+            has_single = true;
+            continue;
+        }
+        if is_diary_category(name) {
+            if !diary_cats.contains(&name) {
+                diary_cats.push(name);
+            }
+        } else if !other_cats.contains(&name) {
+            other_cats.push(name);
+        }
+    }
+    if !has_single || (diary_cats.is_empty() && other_cats.is_empty()) {
+        return None;
+    }
+    let is_diary = !diary_cats.is_empty();
+    let mut merged = diary_cats;
+    merged.extend(other_cats);
+    Some((merged.join("|"), is_diary))
+}
+
 pub(crate) fn normalize_keep_html_title(title: &str, is_diary: bool) -> String {
     let trimmed = title.trim();
     if is_diary && !trimmed.starts_with("__") {
@@ -408,27 +440,18 @@ pub fn run_keep2html(cfg: &ServerConfig, opts: KeepOptions) -> Result<KeepSummar
                 continue;
             }
 
-            let mut has_single = false;
-            let mut category: Option<String> = None;
-            if let Some(labels) = root.get("labels").and_then(|v| v.as_array()) {
-                for lbl in labels {
-                    if let Some(name) = lbl.get("name").and_then(|v| v.as_str()) {
-                        if name == "single" {
-                            has_single = true;
-                        } else {
-                            category = Some(name.to_string());
-                        }
-                    }
-                }
-            }
-            let Some(cat) = category else {
+            let label_names: Vec<&str> = root
+                .get("labels")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|lbl| lbl.get("name").and_then(|v| v.as_str()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let Some((cat, is_diary)) = resolve_keep_single_labels(&label_names) else {
                 continue;
             };
-            if !has_single {
-                continue;
-            }
-
-            let is_diary = is_diary_category(&cat);
             let raw_article_title = root
                 .get("title")
                 .and_then(|v| v.as_str())

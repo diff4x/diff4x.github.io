@@ -519,6 +519,7 @@ async function format() {
                     const savedScroll = JSON.parse(sessionStorage.getItem(LIVE_SCROLL_KEY) || 'null');
                     if (savedScroll && savedScroll.title === document.title && Number.isFinite(savedScroll.y)) {
                         sessionStorage.removeItem(LIVE_SCROLL_KEY);
+                        window._liveScrollRestored = true;
                         const targetY = savedScroll.y;
                         requestAnimationFrame(() => {
                             window.scrollTo(0, targetY);
@@ -1722,7 +1723,7 @@ function postion_func() {
     const positions = store.positions || {};
     var pageTitle = document.title;
     var scrollPosition = positions[pageTitle];
-    if (scrollPosition !== undefined && store.jump_from_search == "0") {
+    if (scrollPosition !== undefined && store.jump_from_search == "0" && !window._liveScrollRestored) {
         window.scrollTo(0, parseInt(scrollPosition));
     }
 

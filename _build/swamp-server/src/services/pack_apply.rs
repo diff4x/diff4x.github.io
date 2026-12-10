@@ -511,7 +511,7 @@ pub fn list_pack_files(cfg: &ServerConfig, include_more_dirs: bool) -> Result<Ve
 pub fn list_git_modified(cfg: &ServerConfig) -> Vec<String> {
     let repo_dir = strip_verbatim_prefix(&cfg.repo_root);
     let mut cmd = Command::new("git");
-    cmd.args(["-c", "core.quotepath=false", "status", "--porcelain"])
+    cmd.args(["-c", "core.quotepath=false", "status", "--porcelain", "-uall"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir(&repo_dir);
     #[cfg(windows)]

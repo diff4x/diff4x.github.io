@@ -1174,6 +1174,48 @@ function calcCrc32Hex(buf) {
     return ((crc ^ 0xFFFFFFFF) >>> 0).toString(16);
 }
 
+async function compressSnapshotBytes(buf) {
+    if (typeof CompressionStream === 'function') {
+        try {
+            const stream = new Blob([buf]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+            return { data: new Uint8Array(await new Response(stream).arrayBuffer()), compressed: true };
+        } catch (_) { }
+    }
+    return { data: new TextDecoder('utf-8').decode(buf), compressed: false };
+}
+
+async function appendLocalMdSnapshot(urlKey, entryData, compressed, snapTs) {
+    if (!entryData) return;
+    const MAX_SNAP = 10;
+    let existing = null;
+    try { existing = await dbProxy.get('html_snapshots', urlKey); } catch (_) { }
+    let history = [];
+    if (existing) {
+        if (Array.isArray(existing.history)) history = existing.history.slice();
+        else if (typeof existing.text === 'string' || existing.text instanceof Uint8Array) {
+            history = [{ text: existing.text, ts: existing.ts || Date.now(), compressed: !!existing.compressed }];
+        }
+    }
+    const lastSnap = history.length > 0 ? history[history.length - 1] : null;
+    let isDup = false;
+    if (lastSnap) {
+        if (entryData instanceof Uint8Array && lastSnap.text instanceof Uint8Array && lastSnap.text.length === entryData.length) {
+            isDup = true;
+            for (let i = 0; i < entryData.length; i++) {
+                if (lastSnap.text[i] !== entryData[i]) { isDup = false; break; }
+            }
+        } else if (typeof entryData === 'string' && lastSnap.text === entryData) {
+            isDup = true;
+        }
+    }
+    if (isDup) return;
+    let finalTs = Number.isFinite(snapTs) && snapTs > 0 ? snapTs : Date.now();
+    while (history.some(item => item && item.ts === finalTs)) finalTs++;
+    history.push({ text: entryData, ts: finalTs, compressed: !!compressed });
+    if (history.length > MAX_SNAP) history = history.slice(history.length - MAX_SNAP);
+    await dbProxy.put('html_snapshots', urlKey, { history });
+}
+
 let _readmeCheckPromise = null;
 async function checkReadmeUpdate() {
     if (_readmeCheckPromise) return _readmeCheckPromise;
@@ -1189,6 +1231,7 @@ async function checkReadmeUpdate() {
             let curCrc = manifestKey && manifestObj[manifestKey] && manifestObj[manifestKey].hash
                 ? String(manifestObj[manifestKey].hash)
                 : '';
+            let fetchedBuf = null;
 
             if (!curCrc) {
                 if (!isLocal && navigator.onLine === false) return;
@@ -1201,7 +1244,8 @@ async function checkReadmeUpdate() {
                         signal: ctrl.signal
                     });
                     if (!res.ok) return;
-                    curCrc = calcCrc32Hex(await res.arrayBuffer());
+                    fetchedBuf = await res.arrayBuffer();
+                    curCrc = calcCrc32Hex(fetchedBuf);
                 } finally {
                     clearTimeout(timer);
                 }
@@ -1209,11 +1253,33 @@ async function checkReadmeUpdate() {
             if (!curCrc) return;
 
             const savedCrc = await dbProxy.get('sys_state', 'readme_crc32');
+            const lastSnap = isLocal ? await dbProxy.get('sys_state', 'readme_last_snapshot') : null;
+
             if (!savedCrc) {
                 await dbProxy.put('sys_state', 'readme_crc32', curCrc);
+                if (isLocal && fetchedBuf) {
+                    const packed = await compressSnapshotBytes(fetchedBuf);
+                    await dbProxy.put('sys_state', 'readme_last_snapshot', {
+                        crc: curCrc, data: packed.data, compressed: packed.compressed, ts: Date.now()
+                    });
+                }
             } else if (String(savedCrc) !== curCrc) {
+                if (isLocal && fetchedBuf) {
+                    if (lastSnap && lastSnap.data && String(lastSnap.crc || '') !== curCrc) {
+                        await appendLocalMdSnapshot('/README.md', lastSnap.data, lastSnap.compressed, lastSnap.ts);
+                    }
+                    const packed = await compressSnapshotBytes(fetchedBuf);
+                    await dbProxy.put('sys_state', 'readme_last_snapshot', {
+                        crc: curCrc, data: packed.data, compressed: packed.compressed, ts: Date.now()
+                    });
+                }
                 await dbProxy.addLog('🔄 更新文件: /README.md');
                 await dbProxy.put('sys_state', 'readme_crc32', curCrc);
+            } else if (isLocal && fetchedBuf && (!lastSnap || String(lastSnap.crc || '') !== curCrc)) {
+                const packed = await compressSnapshotBytes(fetchedBuf);
+                await dbProxy.put('sys_state', 'readme_last_snapshot', {
+                    crc: curCrc, data: packed.data, compressed: packed.compressed, ts: Date.now()
+                });
             }
         } catch (err) {
             if (!err || err.name !== 'AbortError') {
