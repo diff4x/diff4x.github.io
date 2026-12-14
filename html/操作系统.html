@@ -97,18 +97,19 @@ https://www.speedtest.net/
 浏览器请求 → VLESS封装 → REALITY加密并伪装成TLS → TCP发送到VPS → VPS解密REALITY → Xray解VLESS → 重新发起到目标网站 → 目标网站返回内容 → VPS（Xray）→ REALITY加密 → 客户端 → 解密 → 浏览器
 SNI选择一个真实存在、TLS 行为正常、与 target 匹配、能够稳定提供 TLS 1.3 的目标站
 Xray 晚高峰期间出现的延迟剧增、甚至断流, 不一定是 IP 被墙, 可能与国际链路拥堵和运营商 QoS（服务质量限制）有关，因为 VLESS-Reality 使用的是 TCP 协议。在网络拥堵、丢包率上升时，TCP 原生的拥塞控制算法（如 BBR 或 CUBIC）会主动降速导致体验恶化
+
 ### Hysteria 2
-基于 QUIC (UDP) 协议，并且使用了非常暴力的 Brutal 拥塞控制算法(用带宽目标换取在拥塞网络中更激进地争夺吞吐), 它不会像传统拥塞控制那样因为丢包/RTT变化主动降低目标发送速率，而是尝试维持设定速率，并根据丢包进行补偿, 因此能极大改善晚高峰的体验
+基于 QUIC（UDP）协议，采用激进的 Brutal 拥塞控制算法（用带宽目标换取在拥塞网络中争夺吞吐），不会像传统拥塞控制那样因丢包或 RTT 波动主动降低发送速率，而是按设定速率持续发送并补偿丢包，因此能明显改善晚高峰体验
 客户端设置
-    Speedtest 测出当前实际物理速度, 带宽设置为测得值的 70% ~ 80%。带宽设置过高反而会导致连接不稳定、拥塞和浪费流量
-    Core 类型设为 sing_box
+    用 Speedtest 测出当前实际物理带宽，上下行带宽设置为测得值的 70% ~ 80%；设置过高会导致连接不稳定、加剧拥塞并浪费流量
+    Core 类型设为 sing-box
 风险
-    虽然使用了 QUIC/TLS 掩盖，但其 Brutal 算法“强行密集发包”的传输行为模式可能被统计分析识别
-    使用自签名证书时，GFW 的探针对你的 UDP 端口发送 QUIC 探测包时，虽然 Hysteria 2 会因密码不匹配而拒绝响应，但这种“特定 UDP 端口只对特定包响应/不响应”的静默行为本身也是一种暴露特征
-    UDP 频繁的高速率发包无法利用手机 SoC 的 TCP 硬件加速模块，这会导致作为热点的手机 CPU 长期高负荷运行，引发严重发热、降频以及电池电量极速消耗
-同一台机器 TCP 和 UDP 端口是相互独立的, 可以同时运行 Xray 和 Hysteria 2
-    普通情况: VLESS + REALITY
-    晚高峰/丢包严重: Hysteria 2
+    虽然有 QUIC/TLS 外壳，但 Brutal 算法“强行密集发包”的流量特征仍可能被统计分析识别
+    使用自签名证书时，主动发送 QUIC Initial 探测包仍会暴露自签 TLS 证书握手特征；若未正确配置伪装站点，端口对异常包静默丢弃也会形成特征
+    UDP 高速率密集发包无法利用手机 SoC 的 TCP 硬件加速模块，开启热点时会导致手机 CPU 长期高负载，引发严重发热、降频及电量快速消耗
+同一台机器 TCP 与 UDP 端口相互独立，可以同时运行 Xray 和 Hysteria 2
+    日常优先：VLESS + REALITY
+    晚高峰或丢包严重：Hysteria 2
 
 ### GCP
 https://console.cloud.google.com/compute/instances
@@ -227,20 +228,6 @@ window.onload=()=>{const t={a:"/2c****c1/h****a",b:"/a3****84/h****b"},n=documen
     偏重兼容性
     安装简单
     Google 中继服务器
-## RustDesk
-    可以不用官方服务器, 不需要完全信任一家公司的黑盒实现
-        自建服务器(例如GCP)可以控制哪些设备可以注册
-    RustDesk ID + 无人值守密码(20~30位)
-        RustDesk ID 不是固定绑定硬件的序列号, 而是根据首次运行时创建的密钥所生成的一个设备 ID
-    两种连接方式
-        P2P
-            服务器只负责"介绍双方认识"。连接建立后数据直接传输。 
-            这种情况下官方服务器和自建服务器几乎没有性能区别   
-        Relay
-            如果官方 Relay 离你很远：日本 → 美国 → 日本, 延迟可能增加不少
-            如果你自己在东京、新加坡、香港部署 Relay, 延迟就会明显降低
-https://github.com/rustdesk/rustdesk/releases/tag/1.4.9
-
 
 # 鼠标键
 20260425184741.webp
@@ -257,7 +244,6 @@ alt+shift+numlock|启停鼠标键
 </p>
 
 # 批处理
-</code>
 ## GET
 Ping “能不能到那台机器”，只检查 IP 层可达性。
     很多服务器屏蔽 ICMP，ping 可能失败，但 HTTP 请求可以成功。
@@ -269,7 +255,6 @@ GET 走应用层 HTTP/HTTPS 协议，不仅要到机器，还要确认能正常�
     可以确认目标服务是否可达，以及返回的状态码是否正常。
 <code batch>
 @echo off
- 
 for /F "tokens=1-4 delims=:.," %%a in ("%TIME%") do set /A START_MS=(%%c*1000)+%%d*10
 curl -I https://www.google.com
 for /F "tokens=1-4 delims=:.," %%a in ("%TIME%") do set /A END_MS=(%%c*1000)+%%d*10
@@ -296,24 +281,6 @@ Clear-Content -Path 'C:\Users\yourname\Dropbox (Personal)\YourFileName.pdf' -Str
         引擎d, 1111,翻译为英文
     https://translate.google.com/?sl=auto&tl=en&text=%s&op=translate
     https://translate.google.com/?tl=zh-CN&sl=auto&text=%s&op=translate
-
-# 硬件指纹
-安卓中不管是工作资料还是新用户
-    硬件指纹层面，永远是同一台手机, 区别只在“软件指纹”和“数据隔离层级”
-    隔离强度从弱到强大致是
-        普通多开
-        工作资料
-        新用户
-        容器沙箱
-        虚拟化
-        真机多设备
-vmware
-    对虚拟机里的系统来说，它看到的是 VMware 生成的一套“假硬件”
-    很多软件不仅看“硬件指纹”，还会判断
-        BIOS 字符串包含 VMware
-        网卡厂商是 VMware
-        特殊驱动 / 设备名
-    指纹不同，仍容易被识别为“虚拟环境”
 
 ## 调试台
 waterfall 时间轴瀑布流
@@ -342,6 +309,24 @@ function tt(mode) {
     }
 }
 </code>
+
+# 硬件指纹
+安卓中不管是工作资料还是新用户
+    硬件指纹层面，永远是同一台手机, 区别只在“软件指纹”和“数据隔离层级”
+    隔离强度从弱到强大致是
+        普通多开
+        工作资料
+        新用户
+        容器沙箱
+        虚拟化
+        真机多设备
+vmware
+    对虚拟机里的系统来说，它看到的是 VMware 生成的一套“假硬件”
+    很多软件不仅看“硬件指纹”，还会判断
+        BIOS 字符串包含 VMware
+        网卡厂商是 VMware
+        特殊驱动 / 设备名
+    指纹不同，仍容易被识别为“虚拟环境”
 
 # P2P
 P2P雏形起自Napster（1999, 主要用于 MP3 音乐分享）, 有中央服务器负责索引, 文件在用户之间传输, 因为版权争议巨大, 被法院关闭（2001）, 但理念已经扩散出去
@@ -554,6 +539,14 @@ git log --oneline -20
 git push --force-with-lease
 </code>
 
+## 取消未push的commit
+<code sh>
+git reset --soft HEAD~1
+# 终端位于仓库根目录 D:\Dropbox\diff4x.github.io 时，执行 git add -A 或 git add . 的结果没有区别；不在根目录时用 -A 可以避免在子目录操作时漏掉上级目录的改动
+git add -A
+git status
+</code>
+
 ## 忽略已跟踪的文件
 如果以前已经执行过add或commit, Git 已经记录了它们, 后来再加 .gitignore 不会自动把它们从 Git 的跟踪列表里移除
 <code bash>
@@ -665,6 +658,227 @@ Windows 项目：优先放在 Windows 文件系统。
 Linux 开发工具频繁操作 /mnt/c 下的项目时，可能遇到文件访问性能下降。
 尽量避免频繁跨文件系统进行大量读写。
 
+# VMware
+支持像git一样的快照分支, 建Base, 建A, 回到Base, 建B
+    切回旧快照会丢弃当前未保存状态，如有需要须先为当前状态建立新快照
+    快照的体积增长逻辑类似docker镜像层
+    适合短期实验与快速回滚，不宜长期保留过多快照层级，否则链式寻址会拖慢磁盘 I/O
+扩盘需要删掉所有快照, 进磁盘管理吃掉未分配空间
+挂虚拟光驱进系统安装 vm tools, 之后才能使用共享文件夹以及光标在宿主机上自由穿梭
+    默认unc路径为 \\vmware-host\Shared Folders\共享名
+vmware做沙盘，ws2管远程, 
+
+# 笔电回滚
+## 格盘前
+导出p3色彩调校文件
+更新cfg与站点json
+备份d盘以及热点和代理节点
+制作安装盘
+    MediaCreationTool下载系统镜像，新机直写u盘
+    USB-A口，F11从u盘引导
+
+## 安装
+断网 oobe\bypassnro
+    找不到命令改用 start ms-cxh:localonly 或手动写入注册表重启
+<code batch>
+reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE /v BypassNRO /t REG_DWORD /d 1 /f
+shutdown /r /t 0
+</code>
+
+地区与语言 US，隐私选项全否
+首次卸载预装鸡肋
+设置 → 系统 → 存储 → 临时文件，勾选「以前的 Windows 安装」删除 Windows.old
+
+## 隐私、更新与激活
+网络适配器属性 IPv4 修改为 Google 首选与备用 DNS
+安装代理，Hysteria2 选 sing-box
+
+关闭远程桌面、位置、搜索历史、推荐、麦克风、摄像头权限
+修改系统时区，关闭剪贴板历史
+
+禁用 Windows 自动更新驱动（必须在更新系统前执行）
+    打开组策略：计算机配置 → 管理模板 → Windows 组件 → Windows 更新 → 管理从 Windows 更新提供的更新
+    将「不包括 Windows 更新中的驱动程序」设为「已启用」
+
+系统更新与 KMS 激活
+    完成 Windows 系统更新后连 KMS 服务器激活
+<code sh>
+slmgr /ipk W269N-WFGWX-YVC9B-4J6C9-T83GX
+slmgr /skms kms.digiboy.ir
+slmgr /ato
+</code>
+
+## 分区、固件
+清理与固件检查
+    二次卸载系统鸡肋应用
+    更新 BIOS，Win + R 运行 dxdiag 核对当前版本
+磁盘分区规划（新机分 sys 与 etc）
+    重新划盘调容量时，系统自带磁盘管理无需重启即可划出可用空间，但该空间只能被紧邻左侧分区吸收
+    如需分配给其他指定分区，使用便携版 DiskGenius 进行合并关联
+    调整分区后执行 reagentc /info 测试，若报缺失 Winre.wim 需重新对恢复分区进行路径关联
+BIOS 加固与禁用 WinRE 恢复环境
+    进入 BIOS 设置 Admin 与 User 密码，关闭快速启动，设为最佳性能，开启 Secure Boot
+    启动项仅保留硬盘启动，其余启动方式全部关闭
+    关闭 PE 恢复环境：执行 reagentc /disable
+        防止从锁屏界面强行触发重启进入恢复环境，在 BitLocker 界面跳过驱动器利用 diskpart 清盘
+            系统崩坏时进 BIOS 临时放开 USB 启动，插入安装 U 盘并输入恢复密钥解锁系统盘即可使用完整修复环境
+
+## 厂商组件与显卡设置
+    参考线上厂商驱动列表安装最新驱动
+<p th>
+厂商组件 | 处理策略 | 说明
+NVIDIA App 与 NVIDIA FrameView SDK | 直接卸载，仅保留纯显卡驱动（如 616.87） | 仅为游戏叠加层、帧率遥测与推送组件，不影响 3D、独显与电源管理；后续更新改用开源 NVCleanstall 仅装纯驱动
+MSI Center SDK 与 MSI NBFoundation Service | 按需保留或卸载 | 仅在需要动态切电池充电阈值、风扇曲线或独显切换时保留；配置固定且平时不开 MSI Center 时可连同商店版一并卸载
+</p>
+显卡与电源性能设置
+    NVIDIA 控制面板：3D 设为最高图形性能、电源设为最高性能、切换独显模式
+    电源与休眠：插电设最佳性能，调整合盖与电源键行为，关闭休眠，电源计划超时设从不
+    高级电源设置：PCI Express 链接状态电源管理全关
+    设置电池最佳保养充放阈值
+配置 GPU TDR 超时注册表
+    定位路径：HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers
+    新建 DWORD (32 位) 值 TdrDelay，十进制写 8（GPU 恢复时间）
+    新建 DWORD (32 位) 值 TdrDdiDelay，十进制写 8（驱动接口层面超时时间）
+
+## 界面设置
+固定锁屏壁纸，暗色模式
+最佳性能，仅允许字体边缘平滑过渡与显示缩略图
+隐藏默认桌面图标，清理任务栏并设为自动隐藏
+强制展开经典完整右键菜单
+<code batch>
+reg add "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32" /ve /f
+reg add "HKCU\Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}\InprocServer32" /ve /f
+taskkill /f /im explorer.exe
+start explorer.exe
+
+REM 恢复默认右键菜单
+reg delete "HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}" /f
+reg delete "HKCU\Software\Classes\CLSID\{51668040-5e31-4023-bbe3-149163bd80f1}" /f
+taskkill /f /im explorer.exe
+start explorer.exe
+</code>
+
+## 基础软件、Git 与 SSH 托管
+基础应用安装
+    安装 Chrome 设默认
+    安装 VS Code、黄狗五笔并导入设置
+    安装 Git、Dropbox，排除同步目录
+恢复站点并生成加密 SSH 密钥
+    核对 GitHub 官方 SSH 指纹一致后输入 yes 写入 C:\Users\diff4x\.ssh\known_hosts
+        指纹核对 https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+        公钥添加 https://github.com/settings/ssh/new
+<code sh>
+# 确认远程仓库地址
+git remote -v
+
+# 补充 Git 用户名和邮箱
+git config --global user.email "diff4x@gmail.com"
+git config --global user.name "diff4x"
+
+# 重新生成带 passphrase 的密钥并输出公钥
+ssh-keygen -t ed25519 -C "diff4x@gmail.com"
+cat ~/.ssh/id_ed25519.pub
+</code>
+配置 Windows 原生 ssh-agent 托管私钥
+    架构：私钥本地加密 + Windows 原生 ssh-agent 服务托管 + Git 改用系统 OpenSSH
+    效果：口令仅输入一次，后续开关机及终端、VS Code 执行 git push/pull 均不再弹窗
+    管理员 PowerShell 启用 ssh-agent 服务
+<code powershell>
+Set-Service -Name ssh-agent -StartupType Automatic
+Start-Service ssh-agent
+Get-Service ssh-agent
+</code>
+    普通 PowerShell 将加密私钥交由 ssh-agent 托管
+<code powershell>
+ssh-add "$env:USERPROFILE\.ssh\id_ed25519"
+ssh-add -l
+</code>
+    强制 Git 使用系统原生 OpenSSH（在 PowerShell 与 Git 自带 UCRT64 CLI 中分别执行）
+<code powershell>
+git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"
+</code>
+    无弹窗验证
+        执行 ssh -T git@github.com
+        进入任意本地仓库执行 git fetch 二次验证
+
+## 工具环境
+### MouseGestureL
+运行时与高 DPI 适配
+    将解压后 AutoHotkey 子目录中的 64 位运行时文件复制到上层目录，重命名为 MouseGestureL.exe
+    右键 MouseGestureL.exe → 属性 → 兼容性 → 更改高 DPI 设置，勾选「替代高 DPI 缩放行为」并保持下拉框为「应用程序」
+规则清理与手势识别配置
+    Others 标签页注册开机启动
+    清空 Main、Targets、Gestures 中所有默认规则
+    Recognition 设为 8 方向，勾选 Don't reproduce original mouse movements when undefined gesture is performed
+    关闭 Hint 命中提示
+    全部手势规则与自定义动作仅保存在根目录 MouseGestureL.ini 与 MG_User.ahk 两个纯文本文件中
+修复 MG_GestureClass.ahk 水平拖动除零问题
+<code text>
+原代码：
+angle := Abs(this._90degrees - Abs(ATan((this._nowX-this._prevX) / (this._nowY-this._prevY))))
+
+替换为：
+angle := (this._nowY == this._prevY) ? 0.7853981633974483 : Abs(0.7853981633974483 - Abs(ATan((this._nowX-this._prevX) / (this._nowY-this._prevY))))
+</code>
+
+### Ditto
+功能定位与对比脚本
+    提供剪贴板历史、文本对比、转换粘贴
+    将以下脚本保存为 D:\Protable\Ditto\vscode_diff.cmd，在 Ditto 的 Diff App 路径栏填写该纯路径
+<code batch>
+@echo off
+start "" "C:\Users\diff4x\AppData\Local\Programs\Microsoft VS Code\Code.exe" --diff %1 %2
+</code>
+交互行为调整
+    将 Paste clip in active window after selection 改为 False
+    Options → Quick Paste Keyboard → 左侧选中 Paste Selected → 点击 Add → 勾选 Mouse Click → 下拉框选 Click → 点击 Assign → 点击 OK
+
+### Everything
+索引与排除规则
+    索引 → NTFS：取消勾选「自动包含新的固定卷」与「自动包含新的可移动卷」，同时勾选「自动移除脱机卷」
+    排除：添加过滤器 A:\ 与 V:\
+    索引主页面点击强制重建，抹除历史缓存
+管理员权限注册便携版服务
+<code powershell>
+Start-Process "D:\Protable\Everything\Everything.exe" -ArgumentList "-install-service" -Verb RunAs -Wait
+</code>
+
+### VeraCrypt
+挂载与网盘同步防坑
+    固定加密卷盘符
+    若加密容器放入 Dropbox 同步，必须在 VeraCrypt 设置中取消勾选「保留文件容器的修改时间戳」，否则修改内容后 Dropbox 无法检测到变更
+
+### 编译环境
+部署 MinGW-w64
+Rust 工具链收口至 D:\Protable\Rust 并更新用户 PATH
+<code powershell>
+$rustRoot = "D:\Protable\Rust"
+$oldBin   = "$env:USERPROFILE\.cargo\bin"
+$newBin   = "$rustRoot\.cargo\bin"
+
+[Environment]::SetEnvironmentVariable("RUSTUP_HOME", "$rustRoot\.rustup", "User")
+[Environment]::SetEnvironmentVariable("CARGO_HOME",  "$rustRoot\.cargo",  "User")
+
+$parts = @(([Environment]::GetEnvironmentVariable("Path", "User") -split ';') | Where-Object {
+    $p = $_.Trim().TrimEnd('\')
+    $p -and ($p -ine $oldBin) -and ($p -ine $newBin)
+})
+$parts += $newBin
+[Environment]::SetEnvironmentVariable("Path", ($parts -join ';'), "User")
+</code>
+
+### 装机清单
+<p th>
+分类 | 优先绿色便携版
+系统增强与调试 | Microsoft PowerToys（Always on Top、File Locksmith、FancyZones、Grab and Move、Text Extractor）、安装右键文件树、商店版 WinDbg（分析 dump 文件）、商店版 PowerShell LTS、Locale.Emulator、Registry Finder
+Google 生态 | Chrome Remote Desktop、Google Drive、Quick Share
+影音与本地 AI | FFmpeg（音视频处理）、faster-whisper-xxl（本地听写）、mpv、LM-Studio、ComfyUI
+网络与下载 | Tor Browser、qBittorrent、Surfshark（登录不自启）
+虚拟化与 Linux | VMware、Windows Terminal 安装 Ubuntu 24.04 LTS
+</p>
+
+## 收尾
+整盘启用 BL （TPM + PIN）, 存密钥变体
 </pre>
  </body>
 </html>

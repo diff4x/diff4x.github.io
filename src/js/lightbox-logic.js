@@ -425,25 +425,48 @@ function mountVideoLogic(win, payload) {
     };
     win.adjustDelay = adjustDelay;
 
-    doc.onkeydown = (e) => {
+    const SEEK_STEP = 2;
+    const seekBy = (delta) => {
+        const dur = video.duration;
+        const next = video.currentTime + delta;
+        video.currentTime = Number.isFinite(dur)
+            ? Math.max(0, Math.min(dur, next))
+            : Math.max(0, next);
+    };
+
+    doc.addEventListener('keydown', (e) => {
         if (doc.activeElement && doc.activeElement.tagName === 'INPUT') return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
         const key = e.key.toLowerCase();
         if (key === '[') adjustDelay(-0.5);
         else if (key === ']') adjustDelay(0.5);
         else if (key === 'z') $('#p').click();
         else if (key === 'c') $('#n').click();
-        else if (e.key === 'ArrowRight' || key === 'd') video.currentTime += 3;
-        else if (e.key === 'ArrowLeft' || key === 'a') video.currentTime -= 3;
-        else if (e.key === 'ArrowUp' || key === 'w') { e.preventDefault(); video.volume = Math.min(1, video.volume + 0.1); }
-        else if (e.key === 'ArrowDown' || key === 's') { e.preventDefault(); video.volume = Math.max(0, video.volume - 0.1); }
-        else if (e.code === 'Space' || key === ' ') {
+        else if (e.key === 'ArrowRight' || key === 'd') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(SEEK_STEP);
+        } else if (e.key === 'ArrowLeft' || key === 'a') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(-SEEK_STEP);
+        } else if (e.key === 'ArrowUp' || key === 'w') {
+            e.preventDefault();
+            e.stopPropagation();
+            video.volume = Math.min(1, video.volume + 0.1);
+        } else if (e.key === 'ArrowDown' || key === 's') {
+            e.preventDefault();
+            e.stopPropagation();
+            video.volume = Math.max(0, video.volume - 0.1);
+        } else if (e.code === 'Space' || key === ' ') {
             if (doc.activeElement === video) return;
             e.preventDefault();
             video.paused ? video.play() : video.pause();
         } else if (key === 'x') {
             doc.fullscreenElement !== video ? video.requestFullscreen() : doc.exitFullscreen();
         }
-    };
+    }, true);
 
     setTimeout(() => {
         if (video) {
