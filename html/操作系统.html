@@ -658,7 +658,12 @@ Windows 项目：优先放在 Windows 文件系统。
 Linux 开发工具频繁操作 /mnt/c 下的项目时，可能遇到文件访问性能下降。
 尽量避免频繁跨文件系统进行大量读写。
 
-# VMware
+# 虚拟机
+vmware做沙盒
+Hyper-V做能打游戏的沙盒
+ws2管远程, WSL2 本身就使用了 Hyper-V 的虚拟化技术
+
+## VMware
 支持像git一样的快照分支, 建Base, 建A, 回到Base, 建B
     切回旧快照会丢弃当前未保存状态，如有需要须先为当前状态建立新快照
     快照的体积增长逻辑类似docker镜像层
@@ -666,7 +671,207 @@ Linux 开发工具频繁操作 /mnt/c 下的项目时，可能遇到文件访问
 扩盘需要删掉所有快照, 进磁盘管理吃掉未分配空间
 挂虚拟光驱进系统安装 vm tools, 之后才能使用共享文件夹以及光标在宿主机上自由穿梭
     默认unc路径为 \\vmware-host\Shared Folders\共享名
-vmware做沙盘，ws2管远程, 
+
+## Hyper-V
+### 启用环境与创建虚拟机
+确认硬件虚拟化开启
+    任务管理器 → 性能 → CPU → 查看右下角确认 虚拟化: 已启用
+    若显示已禁用，重启进 BIOS 开启 Intel VT-x / VT-d 或 AMD SVM / IOMMU
+
+启用 Hyper-V（宿主机管理员 PowerShell 5.1）
+<code powershell>
+# 检查 Hyper-V 与 PowerShell 管理模块状态
+Get-WindowsOptionalFeature -Online -FeatureName *Hyper-V* | Format-Table FeatureName, State
+
+# 开启 Hyper-V 及管理工具并按提示重启
+Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+</code>
+
+准备系统镜像
+    下载与宿主机大版本一致的 Windows 11 官方 ISO（大版本一致可避免 GPU-P 驱动报错）
+
+新建虚拟机
+    代数：第 2 代
+    内存：16 GB，务必取消勾选动态内存（GPU-P 要求固定内存）
+    网络：Default Switch（默认交换机，基于 NAT 联网）
+    硬盘：150 GB
+
+开机前补充硬件与安全设置
+    处理器：16 核
+    安全：启用安全启动与受信任的平台模块（TPM）
+    检查点：取消勾选启用检查点（开启检查点会导致 GPU-P 无法启动）
+    集成服务：取消勾选 Guest Service
+
+开机装完系统
+
+### 安全隔离与纯净备份
+切断剪贴板与本地磁盘穿透
+    Hyper-V 管理器右侧 Hyper-V 设置 → 取消勾选 增强会话模式策略 与 增强会话模式
+    验收：连接虚拟机时不再弹出 本地资源 配置窗口，宿主机与虚拟机间无法互相复制粘贴或映射磁盘
+
+宿主机防火墙与虚拟网卡协议层隔离
+    vEthernet (Default Switch) 无默认网关，不会生成独立网络配置文件，跳过 Set-NetConnectionProfile，由公用（Public）防火墙默认兜底
+<code powershell>
+# 1. 确保公用（Public）防火墙开启且默认拦截所有入站连接
+Set-NetFirewallProfile -Name Public -Enabled True -DefaultInboundAction Block
+
+# 2. 从虚拟网卡解绑“文件和打印机共享”与“Microsoft 网络客户端”
+Disable-NetAdapterBinding -Name "vEthernet (Default Switch)" -ComponentID ms_server, ms_msclient
+
+# 3. 显式拦截宿主机 SMB、远程管理（RPC/RDP/WinRM）及 NetBIOS 入站端口
+New-NetFirewallRule -DisplayName "Block-HyperV-SMB" -Direction Inbound -InterfaceAlias "vEthernet (Default Switch)" -Protocol TCP -LocalPort 445 -Action Block
+New-NetFirewallRule -DisplayName "Block-HyperV-HostMgmt-TCP" -Direction Inbound -InterfaceAlias "vEthernet (Default Switch)" -Protocol TCP -LocalPort 135,139,3389,5985,5986 -Action Block
+New-NetFirewallRule -DisplayName "Block-HyperV-NetBIOS-UDP" -Direction Inbound -InterfaceAlias "vEthernet (Default Switch)" -Protocol UDP -LocalPort 137,138 -Action Block
+</code>
+    关闭虚拟网卡 NetBIOS
+        网络适配器 → vEthernet (Default Switch) 属性 → IPv4 属性 → 高级 → WINS → 勾选 禁用 TCP/IP 上的 NetBIOS
+    验收隔离状态
+<code powershell>
+Get-NetFirewallProfile -Name Public | Select-Object Name, Enabled, DefaultInboundAction
+Get-NetAdapterBinding -Name "vEthernet (Default Switch)" -ComponentID ms_server, ms_msclient | Select-Object ComponentID, Enabled
+Get-NetFirewallRule -DisplayName "Block-HyperV-*" | Select-Object DisplayName, Enabled, Action
+
+# 确认以下：
+# 公用防火墙：Enabled 为 True，DefaultInboundAction 为 Block
+# 网卡共享组件：ms_server 与 ms_msclient 的 Enabled 均为 False
+# 显式拦截规则：三条 Block-HyperV-* 规则均为 Enabled : True 且 Action : Block
+# NetBIOS 状态：虚拟网卡详细信息中 NetBIOS over Tcpip Enabled 显示为 No
+</code>
+
+宿主机代理隔离与分流检查（singbox_tun）
+    本地入站监听与控制面板 API 仅绑定 127.0.0.1（关闭允许局域网连接），防止虚拟机经宿主机虚拟网关访问代理接口
+    路由将中国大陆 IP/域名设为直连（direct），同时将私网段 172.16.0.0/12 排除出代理接管，避免后续串流访问虚拟机超时
+
+备份基线与目录迁移规则
+    关机后复制 vhdx 作为纯净还原点，后期污染直接删原盘并用备份覆盖还原
+    调整虚拟机存放目录勿在资源管理器手动剪切，应关机后用 Hyper-V 移动存储或 Move-VMStorage 自动重写配置与 NTFS 权限
+
+### 配置 GPU-P 显卡分区
+全程在虚拟机关机状态下于宿主机管理员 PowerShell 操作
+核对状态并绑定独显分区与 MMIO 映射空间
+    多显卡通过厂商 ID 区分：VEN_10DE 为 NVIDIA，VEN_1002 为 AMD，VEN_8086 为 Intel
+<code powershell>
+# 查看当前虚拟机名称与关键状态（需 Off、DynamicMemoryEnabled=False、CheckpointType=Disabled）
+Get-VM | Select-Object Name, State, DynamicMemoryEnabled, CheckpointType
+
+# 列出宿主机支持分区的显卡
+Get-VMHostPartitionableGpu | Select-Object Name
+
+# 绑定指定 NVIDIA 独显分区
+$vm = "wot"
+$gpuPath = '\\?\PCI#VEN_10DE&DEV_2F18&SUBSYS_14821462&REV_A1#70BC2A716F2DB04800#{064092b3-625e-43bf-9eb5-dc845897dd59}\GPUPARAV'
+Add-VMGpuPartitionAdapter -VMName $vm -InstancePath $gpuPath
+
+# 分配 VRAM、编解码与算力分区权重
+Set-VMGpuPartitionAdapter -VMName $vm `
+  -MinPartitionVRAM 80000000 -MaxPartitionVRAM 1000000000 -OptimalPartitionVRAM 1000000000 `
+  -MinPartitionEncode 80000000 -MaxPartitionEncode 1000000000 -OptimalPartitionEncode 1000000000 `
+  -MinPartitionDecode 80000000 -MaxPartitionDecode 1000000000 -OptimalPartitionDecode 1000000000 `
+  -MinPartitionCompute 80000000 -MaxPartitionCompute 1000000000 -OptimalPartitionCompute 1000000000
+
+# 开放 MMIO 映射并将自动停止动作设为关机（GPU-P 不支持保存状态）
+Set-VM -VMName $vm -GuestControlledCacheTypes $true -LowMemoryMappedIoSpace 1Gb -HighMemoryMappedIoSpace 32Gb -AutomaticStopAction TurnOff
+
+# 验证绑定结果（确认返回 VEN_10DE 路径且最小/最大 VRAM 权重为 80000000 / 1000000000）
+Get-VMGpuPartitionAdapter -VMName $vm | Select-Object InstancePath, MinPartitionVRAM, MaxPartitionVRAM
+</code>
+
+离线挂载虚拟硬盘并注入显卡驱动
+    宿主机打开 sandbox2\Virtual Hard Disks\，双击 wot.vhdx 挂载为临时盘符（如 E:）
+    管理员 PowerShell 自动定位宿主机当前生效的 NVIDIA 驱动目录并复制进虚拟机 HostDriverStore
+<code powershell>
+$vhdxDrive = "E:"
+$nv = Get-CimInstance Win32_VideoController | Where-Object { $_.PNPDeviceID -like "*VEN_10DE*" } | Select-Object -First 1
+$srcFolder = Split-Path ($nv.InstalledDisplayDrivers -split ',')[0] -Parent
+
+# 复制完整 NVIDIA 驱动目录
+$dstRoot = "$vhdxDrive\Windows\System32\HostDriverStore\FileRepository"
+New-Item -ItemType Directory -Path $dstRoot -Force | Out-Null
+Copy-Item -Path $srcFolder -Destination $dstRoot -Recurse -Force
+
+# 复制 NVIDIA 核心接口与 NVENC 硬编解码动态库
+foreach ($dll in @("nvapi64.dll", "nvencodeapi64.dll", "nvcuvid.dll")) {
+    $srcDll = "C:\Windows\System32\$dll"
+    if (Test-Path $srcDll) {
+        Copy-Item -Path $srcDll -Destination "$vhdxDrive\Windows\System32\" -Force
+    }
+}
+</code>
+    在宿主机 此电脑 右键虚拟盘符点击 弹出（必须卸载后才能开机）
+
+开机验收 3D 硬件加速
+    设备管理器 → 显示适配器 → 确认识别到宿主机独显且无黄色感叹号（首次带感叹号可先禁用再启用）
+    Win + R 运行 dxdiag → 显示或渲染标签页确认 Direct3D 加速 为 已启用
+
+宿主机驱动更新后的维护
+    宿主机每次更新 NVIDIA 驱动后，虚拟机内驱动版本失配会触发代码 43 报错
+    关闭 wot，挂载虚拟硬盘并清空 HostDriverStore\FileRepository\nv* 旧目录，重新执行离线注入即可恢复
+
+### 配置单屏高刷串流与音频
+
+总体顺序与隔离边界
+    顺序：装虚拟显示器（暂留双屏）→ 装 Sunshine 与虚拟声卡 → 宿主机 Moonlight 配对验收 → 在 Moonlight 内一步切单屏并关闭 Hyper-V 窗口
+    隔离性：由宿主机 Moonlight 主动向虚拟机发起出站连接，宿主机防火墙无需放行任何入站端口
+
+虚拟机内安装虚拟显示器（Virtual Display Driver）
+    Hyper-V 默认的 Microsoft Hyper-V Video 仅支持基础显示，无法输出高刷画面且易导致游戏走错渲染显卡
+    项目地址 https://github.com/VirtualDrivers/Virtual-Display-Driver
+    运行 VirtualDriverControl，在 Dashboard 下载安装驱动至状态变为 Driver online
+    虚拟显示器数量设 1，GPU 明确指定为宿主机独显，添加与宿主机一致的分辨率与高刷新率
+    系统设置 → 系统 → 显示 → 确认出现 2 号显示器且可选目标刷新率（此时勿提前切单屏或改主屏）
+
+虚拟机内安装 Sunshine
+    项目地址 https://github.com/LizardByte/Sunshine
+    运行 Sunshine-Windows-AMD64-installer.msi 一路默认安装
+    浏览器打开 https://localhost:47990 设置本地管理账号密码
+    Configuration → Audio/Video 中编码器选 NVIDIA NVENC（或自动），Output Name 保持留空
+
+虚拟机内安装并校准 VB-CABLE 虚拟声卡
+    关闭增强会话后虚拟机无物理声卡，下载带微软签名的 VB-CABLE https://vb-audio.com/Cable/
+    完整解压后管理员身份运行 VBCABLE_Setup_x64.exe 安装驱动并重启虚拟机
+    映射说明：系统 输出 对应 CABLE Input、输入 对应 CABLE Output 属虚拟线缆正常设计，无需对调
+    采样率与独占校准
+        Win + R 运行 mmsys.cpl → 播放 → 确认 CABLE Input 为默认设备且音量拉满未静音
+        高级标签页设为 16 位 48000 Hz（DVD 音质），取消勾选 允许应用程序独占控制该设备
+    绑定至 Sunshine
+<code powershell>
+# 获取 VB-CABLE 精确设备 ID
+& "C:\Program Files\Sunshine\tools\audio-info.exe"
+</code>
+        找到 Device name 包含 CABLE Input 的条目，复制对应大括号内的完整 Device ID
+        进入 Sunshine 的 Configuration → Audio/Video，禁用 Install Steam Audio Drivers，清空 Audio Sink，将 Device ID 填入 Virtual Sink 后点击 Save 与 Apply
+
+宿主机安装配置 Moonlight
+    项目地址 https://github.com/moonlight-stream/moonlight-qt
+    宿主机管理员 PowerShell 获取虚拟机当前 IP（Default Switch 在宿主机重启后会重新分配网段，失联时重跑获取新 IP）
+<code powershell>
+(Get-VMNetworkAdapter -VMName wot).IPAddresses[0]
+</code>
+    确认宿主机 singbox_tun 已将虚拟机网段设为直连，避免访问 172.22.x.x 被代理劫持导致超时
+    Moonlight 添加虚拟机当前 IP，将弹出的 PIN 码填入虚拟机 Sunshine 网页完成配对
+    Moonlight 参数设置（右上角齿轮）
+        画面：分辨率与帧率同 2 号虚拟屏一致，视频码率拉满（80 至 150 Mbps），编解码器选 HEVC（H.265）或 AV1
+        鼠标：取消勾选 为远程桌面而非游戏优化鼠标（防止 3D 游戏视角乱飘）
+        音频：声道选 立体声，勾选 在主机上播放音频（避免串流建立时自动静音虚拟机唯一的 CABLE Input）
+        Input Settings, 捕获系统快捷键，Always
+    点击虚拟机进入 Desktop，按 Ctrl + Alt + Shift + S 验收实时帧率与解码延迟
+
+切换纯独显单屏与排坑
+    避坑红线：切勿在双屏扩展模式下将 2 号屏设为主屏，否则 Hyper-V 窗口鼠标坐标偏移且设置窗口弹在不可见屏幕
+    误触救回：全屏 Hyper-V 窗口后按 Win + R 盲打 displayswitch /internal 或 displayswitch /clone 回车拉回画面
+    标准切换：直接在宿主机 Moonlight 画面内打开 显示设置 → 多显示器直接选 仅在 2 上显示 → 保留更改
+    随后关闭已黑屏的 Hyper-V 窗口，在高级显示锁定高刷新率并于 Moonlight 内重启一次虚拟机，重连验收画面与声音
+
+<p th>
+Moonlight 快捷键 | 作用
+Ctrl + Alt + Shift + S | 开关实时帧率与解码延迟统计浮层
+Ctrl + Alt + Shift + Z | 临时释放或重新锁定鼠标焦点（切回宿主机）
+Ctrl + Alt + Shift + Q | 断开当前串流画面（虚拟机保持后台运行）
+Ctrl + Alt + Shift + F1 / F2 | 切换 Sunshine 捕获的显示器编号
+</p>
+
+制作串流就绪纯净备份
+    安装游戏客户端前在 Moonlight 内将虚拟机正常关机，另存一份已配好隔离、独显、虚拟屏与声卡的 vhdx 备份，随后再于虚拟机内浏览器下载安装游戏
 
 # 笔电回滚
 ## 格盘前
@@ -691,6 +896,11 @@ shutdown /r /t 0
 
 ## 隐私、更新与激活
 网络适配器属性 IPv4 修改为 Google 首选与备用 DNS
+强制所有网络为公用
+    gpedit.msc
+        计算机配置,Windows 设置,安全设置,网络列表管理器策略,公用,用户不能更改位置
+    管理员cmd gpupdate /force, 重启
+    PowerShell验证 Get-NetConnectionProfile
 安装代理，Hysteria2 选 sing-box
 
 关闭远程桌面、位置、搜索历史、推荐、麦克风、摄像头权限
@@ -870,7 +1080,7 @@ $parts += $newBin
 ### 装机清单
 <p th>
 分类 | 优先绿色便携版
-系统增强与调试 | Microsoft PowerToys（Always on Top、File Locksmith、FancyZones、Grab and Move、Text Extractor）、安装右键文件树、商店版 WinDbg（分析 dump 文件）、商店版 PowerShell LTS、Locale.Emulator、Registry Finder
+系统增强与调试 | Microsoft PowerToys（Always on Top、File Locksmith、FancyZones、Grab and Move、Text Extractor）、安装右键文件树、商店版 WinDbg（分析 dump 文件）、商店版 PowerShell LTS、Locale.Emulator、Registry Finder、Moonlight
 Google 生态 | Chrome Remote Desktop、Google Drive、Quick Share
 影音与本地 AI | FFmpeg（音视频处理）、faster-whisper-xxl（本地听写）、mpv、LM-Studio、ComfyUI
 网络与下载 | Tor Browser、qBittorrent、Surfshark（登录不自启）
