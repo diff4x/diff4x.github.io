@@ -61,8 +61,8 @@ export const ExcerptsSys = {
                 if (!record) {
                     record = { createdAt: now, updatedAt: now, excerpts: [] };
                 }
-                const newId = record.excerpts.length > 0 ? record.excerpts[record.excerpts.length - 1].id + 1 : 1;
-                record.excerpts.push({ id: newId, text: text, ts: now });
+                const maxId = record.excerpts.reduce((max, item) => Math.max(max, item.id || 0), 0);
+                record.excerpts.unshift({ id: maxId + 1, text: text, ts: now });
                 record.updatedAt = now;
                 const putReq = store.put(record, bookName);
                 putReq.onerror = () => reject(putReq.error);
@@ -247,7 +247,7 @@ export const ExcerptsUIManager = {
                 return;
             }
 
-            const textToCopy = data.excerpts.map(e => e.text.trim()).join('\n\n\n');
+            const textToCopy = [...data.excerpts].sort((a, b) => (b.id || 0) - (a.id || 0)).map(e => e.text.trim()).join('\n\n\n');
 
             const ok = await copyTextFallback(textToCopy);
             if (ok) {
